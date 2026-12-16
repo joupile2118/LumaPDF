@@ -1,0 +1,19 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2cm]{geometry}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{calc}
+\pdfpageattr{/Rotate 90}
+\pagestyle{empty}
+\begin{document}
+\begin{tikzpicture}[remember picture,overlay]
+  \fill[red!70!black] (current page.north west) rectangle ++(6cm,-3cm);
+  \node[white,font=\Huge\bfseries] at ($(current page.north west)+(3cm,-1.5cm)$) {TOP-LEFT};
+\end{tikzpicture}
+\vspace*{0.2cm}
+\section*{Quarter-turn verification}
+This page carries the PDF dictionary entry \texttt{/Rotate 90}. The red block marked TOP-LEFT must appear in the top-left corner of the page as displayed by a correct viewer. If the page appears portrait or the red block is sideways, the renderer is mishandling page rotation.
+\vfill
+\noindent Bottom of the page --- if you can read this after the top-left block, orientation is correct.
+\end{document}
+

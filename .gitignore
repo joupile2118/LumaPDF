@@ -1,0 +1,63 @@
+# .NET / WinUI 3 / Visual Studio
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+[Pp]ublish/
+artifacts/
+Generated Files/
+*_wpftmp.csproj
+
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.pubxml.user
+*.DotSettings.user
+_ReSharper*/
+*.dotCover
+
+# Logs & Test Results
+[Ll]og/
+[Ll]ogs/
+*.log
+*.binlog
+[Tt]est[Rr]esult*/
+*.trx
+*.coverage
+*.coveragexml
+
+# NuGet & Packaging
+*.nupkg
+*.snupkg
+*.nuget.props
+*.nuget.targets
+project.lock.json
+AppPackages/
+BundleArtifacts/
+*.msix
+*.msixupload
+*.appx
+*.appxbundle
+*.appxupload
+
+# Certificates & Signing Keys (never commit secrets)
+*.pfx
+*.p12
+*.cer
+*.crt
+*.key
+*.snk
+
+# Local Benchmark Runs & Release Archives
+bench-*.json
+*.intervals.csv
+*.zip
+
+# OS Metadata
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store

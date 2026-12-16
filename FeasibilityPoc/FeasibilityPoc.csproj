@@ -1,0 +1,84 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>LumaPDF</AssemblyName>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>FeasibilityPoc</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+    <Product>Luma PDF</Product>
+    <AssemblyTitle>Luma PDF</AssemblyTitle>
+    <Description>Luma PDF — Windows 11 Native PDF Reader</Description>
+    <Company>Luma PDF</Company>
+    <Authors>Luma PDF</Authors>
+    <Copyright>Copyright (c) 2026 Luma PDF. All rights reserved.</Copyright>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <InformationalVersion>1.0.0</InformationalVersion>
+    <NeutralLanguage>zh-CN</NeutralLanguage>
+    <Deterministic>true</Deterministic>
+    <Platforms>x86;x64;ARM64</Platforms>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
+    <PublishProfile Condition="Exists('Properties\PublishProfiles\win-$(Platform).pubxml')">win-$(Platform).pubxml</PublishProfile>
+    <UseWinUI>true</UseWinUI>
+    <WinUISDKReferences>false</WinUISDKReferences>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <EnableMsixTooling>false</EnableMsixTooling>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+
+  <ItemGroup>
+    <Content Include="Assets\AppIcon.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\AppIcon.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Manifest Include="$(ApplicationManifest)" />
+  </ItemGroup>
+
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="161.0.8206" />
+  </ItemGroup>
+
+
+  <!-- Publish Properties -->
+  <PropertyGroup>
+    <PublishReadyToRun>False</PublishReadyToRun>
+    <PublishSingleFile>False</PublishSingleFile>
+    <!-- The prototype's benchmark JSON uses the reflection serializer. Trimming
+         WinUI apps also needs care with reflection and XAML metadata, so keep it
+         off until JSON is source-generated and the publish profile is validated. -->
+    <PublishTrimmed>False</PublishTrimmed>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+
+  <Target Name="EnsureResourcesPriInOutput" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetDir)$(TargetName).pri"
+          DestinationFiles="$(TargetDir)resources.pri"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(TargetDir)$(TargetName).pri')" />
+  </Target>
+
+  <Target Name="CopyWinUIXamlAndPriToPublishDir" AfterTargets="Publish">
+    <ItemGroup>
+      <_WinUiXbfToPublish Include="$(TargetDir)*.xbf" />
+      <_WinUiPriToPublish Include="$(TargetDir)*.pri" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_WinUiXbfToPublish);@(_WinUiPriToPublish)"
+          DestinationFolder="$(PublishDir)"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(PublishDir)$(TargetName).pri"
+          DestinationFiles="$(PublishDir)resources.pri"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(PublishDir)$(TargetName).pri')" />
+    <Error Condition="!Exists('$(PublishDir)App.xbf') OR !Exists('$(PublishDir)MainWindow.xbf') OR !Exists('$(PublishDir)MainPage.xbf') OR !Exists('$(PublishDir)$(TargetName).pri') OR !Exists('$(PublishDir)resources.pri')"
+           Text="WinUI 3 XBF/PRI payload missing from PublishDir ($(PublishDir))." />
+  </Target>
+</Project>

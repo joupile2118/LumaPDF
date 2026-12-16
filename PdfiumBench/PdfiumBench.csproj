@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <AssemblyName>PdfiumBench</AssemblyName>
+    <RootNamespace>PdfiumBench</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Re-use the prototype engine source directly so the benchmark measures
+         exactly the same PDFium wrapper as the WinUI application. -->
+    <Compile Include="..\FeasibilityPoc\Core\PdfModels.cs" Link="Core\PdfModels.cs" />
+    <Compile Include="..\FeasibilityPoc\Core\PdfiumDocument.cs" Link="Core\PdfiumDocument.cs" />
+    <Compile Include="..\FeasibilityPoc\Core\PdfOutlineExtractor.cs" Link="Core\PdfOutlineExtractor.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="161.0.8206" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Application
+    x:Class="FeasibilityPoc.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:FeasibilityPoc">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+            </ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="ReaderBackdropBrush" Color="#E8EAF0" />
+                    <SolidColorBrush x:Key="ReaderToolbarBrush" Color="#D9F8F8FB" />
+                    <SolidColorBrush x:Key="ReaderSidebarBrush" Color="#CCF7F7FA" />
+                    <SolidColorBrush x:Key="ReaderHairlineBrush" Color="#1A000000" />
+                    <SolidColorBrush x:Key="PagePlaceholderBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="ReaderCardBrush" Color="#F8F8FB" />
+                    <SolidColorBrush x:Key="ReaderCaptionBrush" Color="#8A4B4F5C" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="ReaderBackdropBrush" Color="#101012" />
+                    <SolidColorBrush x:Key="ReaderToolbarBrush" Color="#CC202024" />
+                    <SolidColorBrush x:Key="ReaderSidebarBrush" Color="#CC1C1C20" />
+                    <SolidColorBrush x:Key="ReaderHairlineBrush" Color="#24FFFFFF" />
+                    <SolidColorBrush x:Key="PagePlaceholderBrush" Color="#1D1D20" />
+                    <SolidColorBrush x:Key="ReaderCardBrush" Color="#242428" />
+                    <SolidColorBrush x:Key="ReaderCaptionBrush" Color="#9AA6ABB8" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>
