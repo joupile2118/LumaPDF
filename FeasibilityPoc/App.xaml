@@ -11,22 +11,46 @@
             </ResourceDictionary.MergedDictionaries>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="ReaderBackdropBrush" Color="#E8EAF0" />
-                    <SolidColorBrush x:Key="ReaderToolbarBrush" Color="#D9F8F8FB" />
-                    <SolidColorBrush x:Key="ReaderSidebarBrush" Color="#CCF7F7FA" />
-                    <SolidColorBrush x:Key="ReaderHairlineBrush" Color="#1A000000" />
-                    <SolidColorBrush x:Key="PagePlaceholderBrush" Color="#FFFFFF" />
-                    <SolidColorBrush x:Key="ReaderCardBrush" Color="#F8F8FB" />
-                    <SolidColorBrush x:Key="ReaderCaptionBrush" Color="#8A4B4F5C" />
+                    <!-- Layer 2: 100% opaque solid surface for Active Tab + MenuBar + Sidebar (no frosted glass) -->
+                    <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#FFF7F7F9" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderDragBackground" Color="#FFF7F7F9" />
+                    <SolidColorBrush x:Key="ReaderChromeLayerBrush" Color="#FFF7F7F9" />
+                    <SolidColorBrush x:Key="ReaderToolbarBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="ReaderSidebarBrush" Color="Transparent" />
+
+                    <!-- Layer 3: 100% opaque neutral content area & cards -->
+                    <SolidColorBrush x:Key="ReaderBackdropBrush" Color="#FFECEEF3" />
+                    <SolidColorBrush x:Key="ReaderHairlineBrush" Color="#FFE0E2E8" />
+                    <SolidColorBrush x:Key="PagePlaceholderBrush" Color="#FFFFFFFF" />
+                    <SolidColorBrush x:Key="ReaderCardBrush" Color="#FFFFFFFF" />
+                    <SolidColorBrush x:Key="ReaderCaptionBrush" Color="#FF5C6070" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="ReaderBackdropBrush" Color="#101012" />
-                    <SolidColorBrush x:Key="ReaderToolbarBrush" Color="#CC202024" />
-                    <SolidColorBrush x:Key="ReaderSidebarBrush" Color="#CC1C1C20" />
-                    <SolidColorBrush x:Key="ReaderHairlineBrush" Color="#24FFFFFF" />
-                    <SolidColorBrush x:Key="PagePlaceholderBrush" Color="#1D1D20" />
-                    <SolidColorBrush x:Key="ReaderCardBrush" Color="#242428" />
-                    <SolidColorBrush x:Key="ReaderCaptionBrush" Color="#9AA6ABB8" />
+                    <!-- Layer 2: 100% opaque solid surface for Active Tab + MenuBar + Sidebar (no frosted glass) -->
+                    <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#FF202020" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderDragBackground" Color="#FF202020" />
+                    <SolidColorBrush x:Key="ReaderChromeLayerBrush" Color="#FF202020" />
+                    <SolidColorBrush x:Key="ReaderToolbarBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="ReaderSidebarBrush" Color="Transparent" />
+
+                    <!-- Layer 3: Exact #272727 Notepad opaque neutral content area & cards -->
+                    <SolidColorBrush x:Key="ReaderBackdropBrush" Color="#FF272727" />
+                    <SolidColorBrush x:Key="ReaderHairlineBrush" Color="#FF333336" />
+                    <SolidColorBrush x:Key="PagePlaceholderBrush" Color="#FF1D1E22" />
+                    <SolidColorBrush x:Key="ReaderCardBrush" Color="#FF303034" />
+                    <SolidColorBrush x:Key="ReaderCaptionBrush" Color="#FFA8AEBC" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderDragBackground" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="ReaderChromeLayerBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="ReaderBackdropBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="ReaderToolbarBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="ReaderSidebarBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="ReaderHairlineBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="PagePlaceholderBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="ReaderCardBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+                    <SolidColorBrush x:Key="ReaderCaptionBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>

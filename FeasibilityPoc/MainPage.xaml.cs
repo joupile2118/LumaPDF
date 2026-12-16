@@ -142,10 +142,10 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private ViewMode _viewMode = ViewMode.Continuous;
     private ViewMode _layoutViewMode = ViewMode.Continuous;
     private SidebarTab _sidebarTab = SidebarTab.Outline;
-    private SidebarTab _sidebarTabBeforeSearch = SidebarTab.Outline;
+    private SidebarTab _lastContentSidebarTab = SidebarTab.Outline;
     private AnnotationToolMode _annotToolMode = AnnotationToolMode.None;
     private AnnotationColorPreset _annotColorPreset = AnnotationColorPreset.Yellow;
-    private bool _switchedSidebarForSearch;
+    private bool _wasSidebarOpenBeforeSearch = true;
     private string _searchQueryText = string.Empty;
     private string _lastExecutedSearchQuery = string.Empty;
     private bool _searchMatchCase;
@@ -166,8 +166,21 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private bool _showSidebar = true;
     private bool _userChoseSidebarTab;
     private bool _isPointerOverSidebar;
+    private const double DefaultSidebarWidth = 296.0;
+    private const double MinSidebarWidth = 248.0;
+    private const double MaxSidebarWidth = 460.0;
+    private const double SnapCollapseSidebarThreshold = 148.0;
+    private const double SnapReopenSidebarThreshold = 180.0;
+    private const double OverlayBreakpointWidth = 760.0;
+
     private bool _suppressOutlineSelectionNav;
     private bool _suppressSearchListNav;
+    private bool _suppressPagerSelectionChanged;
+    private bool _suppressSplitViewPaneClosed;
+    private double _preferredSidebarWidth = DefaultSidebarWidth;
+    private bool _isDraggingSidebarResizer;
+    private bool _sidebarSnapCollapsedDuringDrag;
+    private uint _sidebarResizerPointerId;
     private bool _isInitialized;
     private bool _isDisposed;
     private bool _invertPageColors;
@@ -455,9 +468,8 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         if (_options.ShowSidebar is bool showSidebar)
         {
             _showSidebar = showSidebar;
-            MenuViewShowSidebar.IsChecked = showSidebar;
-            Sidebar.Visibility = showSidebar ? Visibility.Visible : Visibility.Collapsed;
         }
+        UpdateSplitViewAndStageChrome();
 
         _invertFollowsAppTheme = !_options.InvertColors;
         _invertPageColors = _options.InvertColors || (_invertFollowsAppTheme && effectiveDark);
@@ -776,13 +788,22 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         => ClearTextSelection();
 
     private void MenuEditFind_Click(object sender, RoutedEventArgs e)
-        => OpenSearchBar();
+        => OpenSidebarSearch();
+
+    private void TopSearchButton_Click(object sender, RoutedEventArgs e)
+        => OpenSidebarSearch();
 
     private async void MenuEditUseSelectionForFind_Click(object sender, RoutedEventArgs e)
     {
         try { await UseSelectionForFindAsync(); }
         catch (Exception ex) { ShowError("无法查找所选内容", ex.Message); }
     }
+
+    private void SidebarSplitButton_Click(SplitButton sender, SplitButtonClickEventArgs args)
+        => ToggleSidebar();
+
+    private void SidebarSplitFlyout_Opening(object sender, object e)
+        => UpdateSidebarChrome();
 
     private void MenuViewShowSidebar_Click(object sender, RoutedEventArgs e)
         => ToggleSidebar();
@@ -1210,22 +1231,22 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             ("Ctrl + Alt + N", "高亮并添加笔记"),
             ("Ctrl + Shift + N", "点击页面放置便签批注"),
             ("Ctrl + Alt + A", "显示或隐藏页面批注"),
-            ("Ctrl + Alt + 5", "打开或隐藏批注列表侧边栏")
+            ("Ctrl + Alt + 4", "打开或隐藏批注列表侧边栏")
         });
         AddSection(panel, "编辑与搜索", new (string, string)[]
         {
             ("Ctrl + Z / Ctrl+Shift+Z", "撤销 / 重做批注操作"),
             ("Ctrl + C", "复制选中文本"),
             ("Ctrl + A", "全选当前页文本"),
-            ("Ctrl + F", "全文搜索（文字矢量型 PDF）"),
+            ("Ctrl + F", "打开侧边栏搜索（文字矢量型 PDF）"),
             ("Ctrl + E", "使用所选内容查找"),
             ("F3 / Shift + F3 (Ctrl+G)", "查找下一个 / 上一个匹配"),
-            ("Esc", "退出标注 / 取消选择 / 退出全屏")
+            ("Esc", "退出搜索 / 退出标注 / 取消选择 / 退出全屏")
         });
         AddSection(panel, "显示与外观", new (string, string)[]
         {
             ("Ctrl + 1 / 2 / 3 / 4", "连续 / 单页 / 双页对开 / 双列"),
-            ("Ctrl + Alt + 1 / 2 / 3 / 4 / 5", "侧栏 / 缩略图 / 目录 / 搜索 / 批注"),
+            ("Ctrl + Alt + 1 / 2 / 3 / 4", "显示侧栏 / 缩略图 / 目录 / 批注"),
             ("Ctrl + Alt + T", "循环切换软件主题"),
             ("Ctrl + Alt + I", "切换纸面护眼反色"),
             ("Ctrl + Alt + F / F11", "全屏显示（标签栏常驻）")
@@ -1318,7 +1339,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         });
         titleStack.Children.Add(new TextBlock
         {
-            Text = "版本 1.0.0（WinUI 3 + PDFium）",
+            Text = "版本 1.1.0（WinUI 3 + PDFium）",
             FontSize = 12,
             Foreground = (Brush)Application.Current.Resources["ReaderCaptionBrush"]
         });
@@ -1646,7 +1667,6 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             _pages.Add(pageVm);
         }
 
-        PageTotalText.Text = $"/ {document.PageCount}";
         EmptyState.Visibility = Visibility.Collapsed;
         ErrorBar.IsOpen = false;
         TabMetadataChanged?.Invoke(this);
@@ -1803,8 +1823,6 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         AnnotationsEmptyText.Text = "未打开文档";
         OutlineCountText.Text = string.Empty;
         OutlineTree.RootNodes.Clear();
-        PageBox.Text = "1";
-        PageTotalText.Text = "/ 0";
         UpdatePageChrome();
         UpdateSidebarChrome();
     }
@@ -1884,6 +1902,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             {
                 double ratio = ComputeOutlineTargetRatio(node, _document);
                 await NavigateWithHistoryAsync(node.PageIndex, ratio, animate: false);
+                DismissSidebarIfOverlay();
             }
         }
         catch (Exception ex)
@@ -1902,23 +1921,24 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         bool isThumb = _sidebarTab == SidebarTab.Thumbnails;
         bool isAnnots = _sidebarTab == SidebarTab.Annotations;
         bool isSearch = _sidebarTab == SidebarTab.Search;
-        SidebarOutlineTab.IsChecked = isOutline;
-        SidebarThumbnailsTab.IsChecked = isThumb;
-        SidebarAnnotationsTab.IsChecked = isAnnots;
-        SidebarSearchTab.IsChecked = isSearch;
+
+        SplitMenuOutline.IsChecked = _showSidebar && isOutline;
+        SplitMenuThumbnails.IsChecked = _showSidebar && isThumb;
+        SplitMenuAnnotations.IsChecked = _showSidebar && isAnnots;
+
         MenuViewShowSidebar.IsChecked = _showSidebar;
         MenuViewOutline.IsChecked = _showSidebar && isOutline;
         MenuViewThumbnails.IsChecked = _showSidebar && isThumb;
         MenuViewAnnotationsSidebar.IsChecked = _showSidebar && isAnnots;
         MenuAnnotShowList.IsChecked = _showSidebar && isAnnots;
-        MenuViewSearchSidebar.IsChecked = _showSidebar && isSearch;
         OutlinePanel.Visibility = isOutline ? Visibility.Visible : Visibility.Collapsed;
         ThumbnailPanel.Visibility = isThumb ? Visibility.Visible : Visibility.Collapsed;
         AnnotationsPanel.Visibility = isAnnots ? Visibility.Visible : Visibility.Collapsed;
         SearchResultsPanel.Visibility = isSearch ? Visibility.Visible : Visibility.Collapsed;
+        UpdateSplitViewAndStageChrome();
         UpdateEditAndSearchMenuChrome();
 
-        if (_document is null)
+        if (_document is null || isSearch)
         {
             OutlineCountText.Text = string.Empty;
         }
@@ -1934,40 +1954,38 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         {
             OutlineCountText.Text = $"{_document.PageCount} 页";
         }
-        else if (isAnnots)
+        else
         {
             OutlineCountText.Text = _allAnnotations.Count > 0 ? $"{_allAnnotations.Count} 条" : string.Empty;
         }
-        else
-        {
-            OutlineCountText.Text = _searchMatches.Count > 0 ? $"{FormatSearchMatchTotal(_searchMatches.Count)} 处" : string.Empty;
-        }
-    }
 
-    private void SidebarTab_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is ToggleButton { Tag: string tag })
-        {
-            SidebarTab target = tag switch
-            {
-                "thumbnails" => SidebarTab.Thumbnails,
-                "annotations" => SidebarTab.Annotations,
-                "search" => SidebarTab.Search,
-                _ => SidebarTab.Outline
-            };
-            SetSidebarTab(target, fromUser: true);
-        }
+        OutlineCountText.Visibility = string.IsNullOrEmpty(OutlineCountText.Text)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
     }
 
     private void SetSidebarTab(SidebarTab tab, bool fromUser)
     {
-        if (fromUser)
+        bool leavingSearch = _sidebarTab == SidebarTab.Search && tab != SidebarTab.Search;
+        if (tab != SidebarTab.Search)
+        {
+            _lastContentSidebarTab = tab;
+        }
+
+        if (fromUser && tab != SidebarTab.Search)
         {
             _userChoseSidebarTab = true;
-            if (tab != SidebarTab.Search)
-                _switchedSidebarForSearch = false;
+            _wasSidebarOpenBeforeSearch = true;
         }
+
         _sidebarTab = tab;
+        if (leavingSearch)
+        {
+            _searchDebounceTimer?.Stop();
+            _searchEpoch++;
+            _isSearching = false;
+            ClearSearchResults();
+        }
         UpdateSidebarChrome();
 
         if (_document is not null && _sidebarTab == SidebarTab.Thumbnails)
@@ -1986,16 +2004,8 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         else if (_sidebarTab == SidebarTab.Search)
         {
             UpdateSearchSidebarEmptyState();
-            if (fromUser && _document is not null && SearchBar.Visibility != Visibility.Visible)
-            {
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    if (_isDisposed || !_showSidebar || _sidebarTab != SidebarTab.Search) return;
-                    SidebarSearchBox.Focus(FocusState.Programmatic);
-                    if (!string.IsNullOrEmpty(SidebarSearchBox.Text))
-                        SidebarSearchBox.SelectAll();
-                });
-            }
+            if (fromUser)
+                FocusSidebarSearchBoxReliable();
         }
     }
 
@@ -2060,7 +2070,10 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         try
         {
             if (sender is Button { Tag: int pageIndex } && _document is not null)
+            {
                 await NavigateWithHistoryAsync(pageIndex, 0.0, animate: false);
+                DismissSidebarIfOverlay();
+            }
         }
         catch (Exception ex)
         {
@@ -2536,48 +2549,118 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         SyncSidebarSelectionToCurrentPage(scrollIntoView: true);
     }
 
-    private async void GoButton_Click(object sender, RoutedEventArgs e)
+    private async void PagePager_SelectedIndexChanged(PagerControl sender, PagerControlSelectedIndexChangedEventArgs args)
     {
-        await JumpToInputPageAsync();
-    }
+        if (_suppressPagerSelectionChanged || _isDisposed || _document is null)
+            return;
 
-    private async void PageBox_KeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        if (e.Key == VirtualKey.Enter)
-        {
-            e.Handled = true;
-            await JumpToInputPageAsync();
-            FocusReaderStage();
-        }
-        else if (e.Key == VirtualKey.Escape)
-        {
-            e.Handled = true;
-            if (_document is not null)
-                PageBox.Text = (_currentPage + 1).ToString(CultureInfo.InvariantCulture);
-            ErrorBar.IsOpen = false;
-            FocusReaderStage();
-        }
-    }
-
-    private async Task JumpToInputPageAsync()
-    {
-        if (_document is null) return;
         int count = _document.PageCount;
-        if (!int.TryParse(PageBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int page) ||
-            page < 1 || page > count)
+        if (count <= 0)
+            return;
+
+        int requestedPage = args.NewPageIndex;
+        if (requestedPage < 0 || requestedPage >= count)
         {
-            ShowError("无法跳转", $"请输入 1 到 {count} 之间的页码。");
+            SyncPagerControlToCurrentPage();
             return;
         }
 
-        ErrorBar.IsOpen = false;
-        await NavigateWithHistoryAsync(page - 1, 0.0, animate: false);
-        UpdatePageChrome();
+        int targetPage = requestedPage;
+        if (_viewMode == ViewMode.Double && !IsPagerInputBoxFocused())
+        {
+            int delta = requestedPage - _currentPage;
+            if (delta == 1)
+            {
+                (int curLeft, _) = GetSpreadPairForPage(_currentPage, count, _coverPageAlone);
+                (int reqLeft, _) = GetSpreadPairForPage(requestedPage, count, _coverPageAlone);
+                if (reqLeft == curLeft)
+                {
+                    int nextSpread = GetNextSpreadTarget(_currentPage, count, +1, _coverPageAlone);
+                    targetPage = nextSpread >= 0 ? nextSpread : _currentPage;
+                }
+            }
+            else if (delta == -1)
+            {
+                (int curLeft, _) = GetSpreadPairForPage(_currentPage, count, _coverPageAlone);
+                (int reqLeft, _) = GetSpreadPairForPage(requestedPage, count, _coverPageAlone);
+                if (reqLeft == curLeft)
+                {
+                    int prevSpread = GetNextSpreadTarget(_currentPage, count, -1, _coverPageAlone);
+                    targetPage = prevSpread >= 0 ? prevSpread : curLeft;
+                }
+            }
+        }
+
+        if (targetPage == _currentPage)
+        {
+            SyncPagerControlToCurrentPage();
+            return;
+        }
+
+        try
+        {
+            ErrorBar.IsOpen = false;
+            await NavigateWithHistoryAsync(targetPage, 0.0, animate: false);
+            SyncPagerControlToCurrentPage();
+        }
+        catch (Exception ex)
+        {
+            ShowError("无法跳转", ex.Message);
+            SyncPagerControlToCurrentPage();
+        }
     }
 
-    private void PageBox_GotFocus(object sender, RoutedEventArgs e)
+    private void PagePager_KeyUp(object sender, KeyRoutedEventArgs e)
     {
-        PageBox.SelectAll();
+        if (e.Key == VirtualKey.Enter && IsPagerInputBoxFocused())
+        {
+            FocusReaderStage();
+        }
+    }
+
+    private void SyncPagerControlEmptyState()
+    {
+        _suppressPagerSelectionChanged = true;
+        try
+        {
+            PagePager.IsEnabled = false;
+            if (PagePager.NumberOfPages != 1)
+                PagePager.NumberOfPages = 1;
+            if (PagePager.SelectedPageIndex != 0)
+                PagePager.SelectedPageIndex = 0;
+        }
+        finally
+        {
+            _suppressPagerSelectionChanged = false;
+        }
+    }
+
+    private void SyncPagerControlToCurrentPage(bool onlyWhenInputUnfocused = false)
+    {
+        if (_document is null)
+        {
+            SyncPagerControlEmptyState();
+            return;
+        }
+
+        int count = Math.Max(1, _document.PageCount);
+        int targetIndex = Math.Clamp(_currentPage, 0, count - 1);
+        _suppressPagerSelectionChanged = true;
+        try
+        {
+            PagePager.IsEnabled = true;
+            if (PagePager.NumberOfPages != count)
+                PagePager.NumberOfPages = count;
+            if ((!onlyWhenInputUnfocused || !IsPagerInputBoxFocused()) &&
+                PagePager.SelectedPageIndex != targetIndex)
+            {
+                PagePager.SelectedPageIndex = targetIndex;
+            }
+        }
+        finally
+        {
+            _suppressPagerSelectionChanged = false;
+        }
     }
 
     private NavHistoryEntry CaptureCurrentNavEntry()
@@ -2681,11 +2764,6 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        SearchMatchCaseToggle.IsEnabled = hasDoc;
-        SearchWholeWordToggle.IsEnabled = hasDoc;
-        SearchPrevButton.IsEnabled = hasMatches;
-        SearchNextButton.IsEnabled = hasMatches;
-
         UpdateAnnotationMenuChrome();
     }
 
@@ -2693,9 +2771,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     {
         if (_document is null)
         {
-            PageTotalText.Text = "/ 0";
-            PageBox.IsEnabled = false;
-            GoButton.IsEnabled = false;
+            SyncPagerControlEmptyState();
             PagedPrevButton.IsEnabled = false;
             PagedNextButton.IsEnabled = false;
 
@@ -2718,11 +2794,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
         int count = _document.PageCount;
         _currentPage = Math.Clamp(_currentPage, 0, count - 1);
-        PageTotalText.Text = $"/ {count}";
-        PageBox.IsEnabled = true;
-        GoButton.IsEnabled = true;
-        if (PageBox.FocusState == FocusState.Unfocused)
-            PageBox.Text = (_currentPage + 1).ToString(CultureInfo.InvariantCulture);
+        SyncPagerControlToCurrentPage(onlyWhenInputUnfocused: true);
 
         bool canPrevious = _viewMode == ViewMode.Continuous ? _currentPage > 0 : CanStepPaged(-1);
         bool canNext = _viewMode == ViewMode.Continuous ? _currentPage < count - 1 : CanStepPaged(1);
@@ -2745,10 +2817,38 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         UpdateEditAndSearchMenuChrome();
     }
 
-    private void ToggleSidebar() => SetSidebarVisible(!_showSidebar);
+    private void ToggleSidebar()
+    {
+        if (_showSidebar)
+        {
+            if (_sidebarTab == SidebarTab.Search)
+                CloseSidebarSearch(forceClosePane: true);
+            else
+                SetSidebarVisible(false);
+        }
+        else
+        {
+            if (_sidebarTab == SidebarTab.Search)
+                _sidebarTab = _lastContentSidebarTab == SidebarTab.Search ? SidebarTab.Outline : _lastContentSidebarTab;
+            SetSidebarVisible(true);
+        }
+    }
 
     private void SetSidebarVisible(bool visible)
     {
+        if (!visible && _sidebarTab == SidebarTab.Search)
+        {
+            _sidebarTab = _lastContentSidebarTab == SidebarTab.Search ? SidebarTab.Outline : _lastContentSidebarTab;
+            _searchDebounceTimer?.Stop();
+            _searchEpoch++;
+            _isSearching = false;
+            ClearSearchResults();
+        }
+        else if (visible && _sidebarTab == SidebarTab.Search)
+        {
+            // Keep Search view when explicitly opening via OpenSidebarSearch()
+        }
+
         if (_showSidebar == visible)
         {
             UpdateSidebarChrome();
@@ -2756,7 +2856,6 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         }
 
         _showSidebar = visible;
-        Sidebar.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         UpdateSidebarChrome();
         if (_document is not null)
         {
@@ -2767,6 +2866,179 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
                 SyncSidebarSelectionToCurrentPage(scrollIntoView: true);
             }
         }
+    }
+
+    private void DismissSidebarIfOverlay()
+    {
+        if (_showSidebar && ReaderSplitView.DisplayMode == SplitViewDisplayMode.Overlay)
+            SetSidebarVisible(false);
+    }
+
+    private void UpdateSplitViewAndStageChrome()
+    {
+        double hostWidth = ReaderSplitView.ActualWidth;
+        bool useOverlay = hostWidth > 0 && hostWidth < OverlayBreakpointWidth;
+        SplitViewDisplayMode desiredMode = useOverlay ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
+        if (ReaderSplitView.DisplayMode != desiredMode)
+            ReaderSplitView.DisplayMode = desiredMode;
+
+        SidebarOverlayBackdrop.Visibility = useOverlay ? Visibility.Visible : Visibility.Collapsed;
+        SidebarResizer.Visibility = useOverlay ? Visibility.Collapsed : Visibility.Visible;
+
+        double targetPaneWidth = useOverlay
+            ? Math.Min(_preferredSidebarWidth, Math.Max(MinSidebarWidth, hostWidth - 52.0))
+            : Math.Clamp(
+                _preferredSidebarWidth,
+                MinSidebarWidth,
+                hostWidth > 100 ? Math.Clamp(hostWidth * 0.46, MinSidebarWidth, MaxSidebarWidth) : MaxSidebarWidth);
+
+        if (Math.Abs(ReaderSplitView.OpenPaneLength - targetPaneWidth) >= 0.5)
+            ReaderSplitView.OpenPaneLength = targetPaneWidth;
+
+        _suppressSplitViewPaneClosed = true;
+        try
+        {
+            if (ReaderSplitView.IsPaneOpen != _showSidebar)
+                ReaderSplitView.IsPaneOpen = _showSidebar;
+        }
+        finally
+        {
+            _suppressSplitViewPaneClosed = false;
+        }
+
+        bool insetSidebar = _showSidebar && !useOverlay;
+        Thickness desiredBorder = insetSidebar ? new Thickness(1, 1, 0, 0) : new Thickness(0, 1, 0, 0);
+        if (StageFrame.CornerRadius != default)
+            StageFrame.CornerRadius = default;
+        if (StageFrame.BorderThickness != desiredBorder)
+            StageFrame.BorderThickness = desiredBorder;
+    }
+
+    private void ReaderSplitView_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_isDisposed) return;
+        UpdateSplitViewAndStageChrome();
+    }
+
+    private void ReaderSplitView_PaneClosed(SplitView sender, object args)
+    {
+        if (_suppressSplitViewPaneClosed || _isDisposed)
+            return;
+        if (_showSidebar)
+        {
+            if (_sidebarTab == SidebarTab.Search)
+            {
+                _sidebarTab = _lastContentSidebarTab == SidebarTab.Search ? SidebarTab.Outline : _lastContentSidebarTab;
+                _searchDebounceTimer?.Stop();
+                _searchEpoch++;
+                _isSearching = false;
+                ClearSearchResults();
+            }
+            _showSidebar = false;
+            UpdateSidebarChrome();
+            if (_document is not null)
+                RestartResizeTimer();
+        }
+    }
+
+    private void SidebarResizer_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isDraggingSidebarResizer)
+            SidebarResizerIndicator.Opacity = 0.45;
+    }
+
+    private void SidebarResizer_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isDraggingSidebarResizer)
+            SidebarResizerIndicator.Opacity = 0.0;
+    }
+
+    private void SidebarResizer_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        _preferredSidebarWidth = DefaultSidebarWidth;
+        SetSidebarVisible(true);
+        UpdateSplitViewAndStageChrome();
+        if (_document is not null)
+            RestartResizeTimer();
+        e.Handled = true;
+    }
+
+    private void SidebarResizer_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (ReaderSplitView.DisplayMode == SplitViewDisplayMode.Overlay)
+            return;
+        PointerPoint pt = e.GetCurrentPoint(SidebarResizer);
+        if (!pt.Properties.IsLeftButtonPressed)
+            return;
+
+        _isDraggingSidebarResizer = true;
+        _sidebarSnapCollapsedDuringDrag = false;
+        _sidebarResizerPointerId = e.Pointer.PointerId;
+        SidebarResizer.CapturePointer(e.Pointer);
+        SidebarResizerIndicator.Opacity = 0.95;
+        e.Handled = true;
+    }
+
+    private void SidebarResizer_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isDraggingSidebarResizer || e.Pointer.PointerId != _sidebarResizerPointerId)
+            return;
+
+        double x = e.GetCurrentPoint(ReaderSplitView).Position.X;
+        if (x < SnapCollapseSidebarThreshold)
+        {
+            if (_showSidebar)
+            {
+                _sidebarSnapCollapsedDuringDrag = true;
+                SetSidebarVisible(false);
+            }
+            e.Handled = true;
+            return;
+        }
+
+        if (_sidebarSnapCollapsedDuringDrag && !_showSidebar && x >= SnapReopenSidebarThreshold)
+        {
+            _sidebarSnapCollapsedDuringDrag = false;
+            SetSidebarVisible(true);
+        }
+
+        if (_showSidebar)
+        {
+            double hostWidth = ReaderSplitView.ActualWidth;
+            double maxAllowed = hostWidth > 100
+                ? Math.Clamp(hostWidth * 0.46, MinSidebarWidth, MaxSidebarWidth)
+                : MaxSidebarWidth;
+            double clamped = Math.Clamp(x, MinSidebarWidth, maxAllowed);
+            if (Math.Abs(clamped - _preferredSidebarWidth) >= 0.5)
+            {
+                _preferredSidebarWidth = clamped;
+                ReaderSplitView.OpenPaneLength = clamped;
+            }
+        }
+        e.Handled = true;
+    }
+
+    private void SidebarResizer_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isDraggingSidebarResizer || e.Pointer.PointerId != _sidebarResizerPointerId)
+            return;
+        SidebarResizer.ReleasePointerCapture(e.Pointer);
+        EndSidebarResizeDrag();
+        e.Handled = true;
+    }
+
+    private void SidebarResizer_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
+        => EndSidebarResizeDrag();
+
+    private void EndSidebarResizeDrag()
+    {
+        if (!_isDraggingSidebarResizer)
+            return;
+        _isDraggingSidebarResizer = false;
+        _sidebarSnapCollapsedDuringDrag = false;
+        SidebarResizerIndicator.Opacity = 0.0;
+        if (_document is not null)
+            RestartResizeTimer();
     }
 
     private void FocusReaderStage() => EnsureReaderFocus();
@@ -2780,11 +3052,18 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         Focus(FocusState.Programmatic);
     }
 
-    private bool IsPageBoxFocused() => PageBox.FocusState != FocusState.Unfocused;
+    private bool IsPageBoxFocused()
+        => XamlRoot is not null &&
+           FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused &&
+           IsDescendantOf(focused, PagePager);
+
+    private bool IsPagerInputBoxFocused()
+        => XamlRoot is not null &&
+           FocusManager.GetFocusedElement(XamlRoot) is TextBox tb &&
+           IsDescendantOf(tb, PagePager);
 
     private bool IsSearchBoxFocused()
-        => SearchBox.FocusState != FocusState.Unfocused ||
-           SidebarSearchBox.FocusState != FocusState.Unfocused;
+        => SidebarSearchBox.FocusState != FocusState.Unfocused;
 
     private bool IsTextInputFocused()
         => XamlRoot is not null &&
@@ -2812,11 +3091,40 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         return false;
     }
 
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match)
+                return match;
+            if (FindDescendant<T>(child) is T nested)
+                return nested;
+        }
+        return null;
+    }
+
     private void FocusGoToPageBox()
     {
         if (_document is null) return;
-        PageBox.Focus(FocusState.Keyboard);
-        PageBox.SelectAll();
+        if (FindDescendant<TextBox>(PagePager) is TextBox innerTextBox)
+        {
+            innerTextBox.Focus(FocusState.Keyboard);
+            innerTextBox.SelectAll();
+            return;
+        }
+        if (FindDescendant<NumberBox>(PagePager) is NumberBox innerNumberBox)
+        {
+            innerNumberBox.Focus(FocusState.Keyboard);
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (FindDescendant<TextBox>(innerNumberBox) is TextBox tb)
+                    tb.SelectAll();
+            });
+            return;
+        }
+        PagePager.Focus(FocusState.Keyboard);
     }
 
     private static bool IsModifierDown(VirtualKey key)
@@ -2855,24 +3163,16 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
             if (IsPageBoxFocused())
             {
-                if (_document is not null)
-                    PageBox.Text = (_currentPage + 1).ToString(CultureInfo.InvariantCulture);
+                SyncPagerControlToCurrentPage();
                 ErrorBar.IsOpen = false;
                 FocusReaderStage();
                 e.Handled = true;
                 return;
             }
 
-            if (SearchBar.Visibility == Visibility.Visible)
-            {
-                CloseSearchBar();
-                e.Handled = true;
-                return;
-            }
-
             if (SidebarSearchBox.FocusState != FocusState.Unfocused)
             {
-                FocusReaderStage();
+                CloseSidebarSearch();
                 e.Handled = true;
                 return;
             }
@@ -2887,6 +3187,13 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             if (_selectedRanges.Count > 0)
             {
                 ClearTextSelection();
+                e.Handled = true;
+                return;
+            }
+
+            if (_showSidebar && _sidebarTab == SidebarTab.Search)
+            {
+                CloseSidebarSearch();
                 e.Handled = true;
                 return;
             }
@@ -2971,7 +3278,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             return;
         }
 
-        // Sidebar Visibility / Thumbnails / Outline / Search: Ctrl+Alt+1 / 2 / 3 / 4 / 5
+        // Sidebar Visibility / Thumbnails / Outline / Annotations: Ctrl+Alt+1 / 2 / 3 / 4
         if (ctrl && alt && !shift && key is VirtualKey.Number1 or VirtualKey.NumberPad1)
         {
             e.Handled = true;
@@ -2991,12 +3298,6 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             return;
         }
         if (ctrl && alt && !shift && key is VirtualKey.Number4 or VirtualKey.NumberPad4)
-        {
-            e.Handled = true;
-            ActivateOrToggleSidebarTab(SidebarTab.Search);
-            return;
-        }
-        if (ctrl && alt && !shift && key is VirtualKey.Number5 or VirtualKey.NumberPad5)
         {
             e.Handled = true;
             ActivateOrToggleSidebarTab(SidebarTab.Annotations);
@@ -3069,14 +3370,11 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             return;
         }
 
-        // Find / Full-text Search: Ctrl+F
+        // Find / Full-text Search in Sidebar: Ctrl+F
         if (ctrl && !alt && !shift && key == VirtualKey.F)
         {
-            if (_document is not null)
-            {
-                e.Handled = true;
-                OpenSearchBar();
-            }
+            e.Handled = true;
+            OpenSidebarSearch();
             return;
         }
 
@@ -3158,7 +3456,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             if (_document is not null)
             {
                 e.Handled = true;
-                if ((SearchBar.Visibility == Visibility.Visible || (_showSidebar && _sidebarTab == SidebarTab.Search) || _searchMatches.Count > 0) &&
+                if (((_showSidebar && _sidebarTab == SidebarTab.Search) || _searchMatches.Count > 0) &&
                     _searchMatches.Count > 0)
                 {
                     await StepSearchMatchAsync(shift ? -1 : +1);
@@ -3284,8 +3582,8 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             return;
         }
 
-        // Let OutlineTree / MenuBar handle unmodified arrows, Space, Home, End while focused.
-        if (IsOutlineTreeFocused() || IsMenuBarFocused()) return;
+        // Let OutlineTree / MenuBar / PagePager buttons handle unmodified arrows, Space, Home, End while focused.
+        if (IsOutlineTreeFocused() || IsMenuBarFocused() || IsPageBoxFocused()) return;
 
         if (!ctrl && !alt)
         {
@@ -5530,7 +5828,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
                 catch (Exception ex) { ShowError("无法切换批注显示", ex.Message); }
             };
 
-            var showListItem = new MenuFlyoutItem { Text = "打开批注列表", KeyboardAcceleratorTextOverride = "Ctrl+Alt+5" };
+            var showListItem = new MenuFlyoutItem { Text = "打开批注列表", KeyboardAcceleratorTextOverride = "Ctrl+Alt+4" };
             showListItem.Click += (_, _) => ActivateOrToggleSidebarTab(SidebarTab.Annotations);
 
             flyout.Items.Add(addNoteHere);
@@ -6228,6 +6526,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         {
             double ratio = Math.Clamp(vm.Annotation.Bounds.Top - 0.06, 0.0, 0.92);
             await NavigateWithHistoryAsync(vm.Annotation.PageIndex, ratio, animate: false);
+            DismissSidebarIfOverlay();
         }
         catch (Exception ex)
         {
@@ -6862,12 +7161,15 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         _cachedDocHasExtractableText = null;
         _searchQueryText = string.Empty;
         _lastExecutedSearchQuery = string.Empty;
-        _switchedSidebarForSearch = false;
+        _wasSidebarOpenBeforeSearch = _showSidebar;
+        if (_sidebarTab == SidebarTab.Search)
+        {
+            _sidebarTab = _lastContentSidebarTab == SidebarTab.Search ? SidebarTab.Outline : _lastContentSidebarTab;
+        }
 
         _suppressSearchUiSync = true;
         try
         {
-            SearchBox.Text = string.Empty;
             SidebarSearchBox.Text = string.Empty;
         }
         finally
@@ -6877,44 +7179,82 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
         SyncSearchOptionToggles();
         SearchResultsList.ItemsSource = null;
-        SearchBar.Visibility = Visibility.Collapsed;
         SetSearchStatusText(string.Empty);
         UpdateSearchSidebarEmptyState();
     }
 
-    private void OpenSearchBar()
+    private void OpenSidebarSearch()
     {
-        if (_document is null)
-            return;
-
-        SearchBar.Visibility = Visibility.Visible;
-        if (_showSidebar && _sidebarTab != SidebarTab.Search)
+        if (!_showSidebar || _sidebarTab != SidebarTab.Search)
         {
-            _sidebarTabBeforeSearch = _sidebarTab;
-            _switchedSidebarForSearch = true;
-            SetSidebarTab(SidebarTab.Search, fromUser: false);
+            _wasSidebarOpenBeforeSearch = _showSidebar;
+            if (_sidebarTab != SidebarTab.Search)
+                _lastContentSidebarTab = _sidebarTab;
         }
-        else if (_sidebarTab == SidebarTab.Search)
+
+        if (!_showSidebar)
+        {
+            _sidebarTab = SidebarTab.Search;
+            SetSidebarVisible(true);
+            SetSidebarTab(SidebarTab.Search, fromUser: true);
+        }
+        else if (_sidebarTab != SidebarTab.Search)
+        {
+            SetSidebarTab(SidebarTab.Search, fromUser: true);
+        }
+        else
         {
             UpdateSearchSidebarEmptyState();
+            FocusSidebarSearchBoxReliable();
         }
-
-        SearchBox.Focus(FocusState.Keyboard);
-        SearchBox.SelectAll();
     }
 
-    private void CloseSearchBar()
+    private void FocusSidebarSearchBoxReliable()
+    {
+        if (_isDisposed || !_showSidebar || _sidebarTab != SidebarTab.Search)
+            return;
+
+        UpdateLayout();
+        if (_document is not null)
+        {
+            SidebarSearchBox.IsEnabled = true;
+            if (SidebarSearchBox.Focus(FocusState.Keyboard) && !string.IsNullOrEmpty(SidebarSearchBox.Text))
+                SidebarSearchBox.SelectAll();
+        }
+
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (_isDisposed || !_showSidebar || _sidebarTab != SidebarTab.Search || _document is null)
+                return;
+            if (SidebarSearchBox.FocusState == FocusState.Unfocused)
+                SidebarSearchBox.Focus(FocusState.Keyboard);
+            if (!string.IsNullOrEmpty(SidebarSearchBox.Text))
+                SidebarSearchBox.SelectAll();
+        });
+    }
+
+    private void CloseSidebarSearch(bool forceClosePane = false)
     {
         _searchDebounceTimer?.Stop();
         _searchEpoch++;
         _isSearching = false;
-        SearchBar.Visibility = Visibility.Collapsed;
         ClearSearchResults();
-        if (_switchedSidebarForSearch && _sidebarTab == SidebarTab.Search)
+
+        SidebarTab restoreTab = _lastContentSidebarTab == SidebarTab.Search
+            ? SidebarTab.Outline
+            : _lastContentSidebarTab;
+        bool shouldClosePane = forceClosePane || !_wasSidebarOpenBeforeSearch;
+
+        _sidebarTab = restoreTab;
+        if (shouldClosePane && _showSidebar)
         {
-            _switchedSidebarForSearch = false;
-            SetSidebarTab(_sidebarTabBeforeSearch, fromUser: false);
+            SetSidebarVisible(false);
         }
+        else
+        {
+            SetSidebarTab(restoreTab, fromUser: false);
+        }
+
         FocusReaderStage();
     }
 
@@ -6935,11 +7275,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         if (string.IsNullOrWhiteSpace(query))
             return;
 
-        if (!(_showSidebar && _sidebarTab == SidebarTab.Search && SearchBar.Visibility != Visibility.Visible))
-        {
-            OpenSearchBar();
-        }
-
+        OpenSidebarSearch();
         SetSearchQueryText(query, triggerSearch: false);
         await ExecuteSearchAsync(query);
     }
@@ -6950,8 +7286,6 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         _suppressSearchUiSync = true;
         try
         {
-            if (SearchBox.Text != text)
-                SearchBox.Text = text;
             if (SidebarSearchBox.Text != text)
                 SidebarSearchBox.Text = text;
         }
@@ -6983,9 +7317,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         _suppressSearchUiSync = true;
         try
         {
-            SearchMatchCaseToggle.IsChecked = _searchMatchCase;
             SidebarMatchCaseToggle.IsChecked = _searchMatchCase;
-            SearchWholeWordToggle.IsChecked = _searchWholeWord;
             SidebarWholeWordToggle.IsChecked = _searchWholeWord;
         }
         finally
@@ -6996,18 +7328,11 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
     private void SetSearchStatusText(string text)
     {
-        SearchStatusText.Text = text;
         SidebarSearchStatusText.Text = text;
     }
 
     private static string FormatSearchMatchTotal(int count)
         => count >= MaxSearchMatches ? $"{MaxSearchMatches}+" : count.ToString(CultureInfo.InvariantCulture);
-
-    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (_suppressSearchUiSync || _document is null) return;
-        SetSearchQueryText(SearchBox.Text, triggerSearch: true);
-    }
 
     private void SidebarSearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
@@ -7015,21 +7340,12 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         SetSearchQueryText(SidebarSearchBox.Text, triggerSearch: true);
     }
 
-    private async void SearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
-        => await HandleSearchBoxKeyDownAsync(isFloatingBar: true, e);
-
     private async void SidebarSearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
-        => await HandleSearchBoxKeyDownAsync(isFloatingBar: false, e);
-
-    private async Task HandleSearchBoxKeyDownAsync(bool isFloatingBar, KeyRoutedEventArgs e)
     {
         if (e.Key == VirtualKey.Escape)
         {
             e.Handled = true;
-            if (isFloatingBar || SearchBar.Visibility == Visibility.Visible)
-                CloseSearchBar();
-            else
-                FocusReaderStage();
+            CloseSidebarSearch();
             return;
         }
 
@@ -7061,10 +7377,8 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private void SearchClearButton_Click(object sender, RoutedEventArgs e)
     {
         SetSearchQueryText(string.Empty, triggerSearch: true);
-        if (_showSidebar && _sidebarTab == SidebarTab.Search && SearchBar.Visibility != Visibility.Visible)
-            SidebarSearchBox.Focus(FocusState.Programmatic);
-        else if (SearchBar.Visibility == Visibility.Visible)
-            SearchBox.Focus(FocusState.Programmatic);
+        if (_showSidebar && _sidebarTab == SidebarTab.Search && _document is not null)
+            SidebarSearchBox.Focus(FocusState.Keyboard);
     }
 
     private async void SearchMatchCaseToggle_Click(object sender, RoutedEventArgs e)
@@ -7098,7 +7412,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         => await StepSearchMatchAsync(+1);
 
     private void SearchCloseButton_Click(object sender, RoutedEventArgs e)
-        => CloseSearchBar();
+        => CloseSidebarSearch();
 
     private async void SearchDebounceTimer_Tick(DispatcherQueueTimer sender, object args)
     {
@@ -7268,6 +7582,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         if (_suppressSearchListNav || e.ClickedItem is not PdfSearchMatch match)
             return;
         await ActivateSearchMatchAsync(match.MatchIndex, pushHistory: true);
+        DismissSidebarIfOverlay();
     }
 
     private async Task ActivateSearchMatchAsync(int matchIndex, bool pushHistory)

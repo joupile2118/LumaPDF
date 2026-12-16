@@ -13,10 +13,10 @@
     <Company>Luma PDF</Company>
     <Authors>Luma PDF</Authors>
     <Copyright>Copyright (c) 2026 Luma PDF. All rights reserved.</Copyright>
-    <Version>1.0.0</Version>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
-    <InformationalVersion>1.0.0</InformationalVersion>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
+    <InformationalVersion>1.1.0</InformationalVersion>
     <NeutralLanguage>zh-CN</NeutralLanguage>
     <Deterministic>true</Deterministic>
     <Platforms>x86;x64;ARM64</Platforms>
@@ -31,6 +31,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Intentional opt-in to experimental WinUI 3 PagerControl (CS8305 / WMC1501) -->
+    <NoWarn>$(NoWarn);CS8305;WMC1501</NoWarn>
   </PropertyGroup>
 
 
@@ -43,7 +45,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.1-experimental" />
     <PackageReference Include="bblanchon.PDFium.Win32" Version="161.0.8206" />
   </ItemGroup>
 

@@ -9,7 +9,7 @@
     Title="Luma PDF"
     mc:Ignorable="d">
     <Window.SystemBackdrop>
-        <MicaBackdrop />
+        <MicaBackdrop Kind="BaseAlt" />
     </Window.SystemBackdrop>
 
     <Grid
@@ -32,9 +32,27 @@
             TabCloseRequested="DocumentTabs_TabCloseRequested"
             TabWidthMode="Equal">
             <TabView.Resources>
-                <SolidColorBrush x:Key="TabViewBackground" Color="Transparent" />
-                <x:Double x:Key="TabViewItemMaxWidth">240</x:Double>
-                <x:Double x:Key="TabViewItemMinWidth">110</x:Double>
+                <ResourceDictionary>
+                    <ResourceDictionary.ThemeDictionaries>
+                        <ResourceDictionary x:Key="Light">
+                            <SolidColorBrush x:Key="TabViewBackground" Color="Transparent" />
+                            <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#FFF7F7F9" />
+                            <SolidColorBrush x:Key="TabViewItemHeaderDragBackground" Color="#FFF7F7F9" />
+                        </ResourceDictionary>
+                        <ResourceDictionary x:Key="Dark">
+                            <SolidColorBrush x:Key="TabViewBackground" Color="Transparent" />
+                            <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#FF202020" />
+                            <SolidColorBrush x:Key="TabViewItemHeaderDragBackground" Color="#FF202020" />
+                        </ResourceDictionary>
+                        <ResourceDictionary x:Key="HighContrast">
+                            <SolidColorBrush x:Key="TabViewBackground" Color="{ThemeResource SystemColorWindowColor}" />
+                            <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="{ThemeResource SystemColorWindowColor}" />
+                            <SolidColorBrush x:Key="TabViewItemHeaderDragBackground" Color="{ThemeResource SystemColorWindowColor}" />
+                        </ResourceDictionary>
+                    </ResourceDictionary.ThemeDictionaries>
+                    <x:Double x:Key="TabViewItemMaxWidth">240</x:Double>
+                    <x:Double x:Key="TabViewItemMinWidth">110</x:Double>
+                </ResourceDictionary>
             </TabView.Resources>
 
             <TabView.TabStripHeader>

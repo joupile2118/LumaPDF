@@ -43,14 +43,14 @@
             <Setter Property="Padding" Value="0" />
         </Style>
 
-        <Style x:Key="SidebarTabStyle" TargetType="ToggleButton">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="8,2" />
-            <Setter Property="CornerRadius" Value="5" />
-            <Setter Property="MinWidth" Value="0" />
-            <Setter Property="Height" Value="26" />
-            <Setter Property="FontSize" Value="12" />
+        <Style x:Key="SidebarSplitButtonStyle" TargetType="SplitButton">
+            <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+            <Setter Property="Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource AccentControlElevationBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="9,4" />
         </Style>
 
         <Style x:Key="SearchOptionToggleStyle" TargetType="ToggleButton">
@@ -212,29 +212,113 @@
         </DataTemplate>
     </Page.Resources>
 
-    <Grid x:Name="RootGrid" Background="Transparent">
+    <Grid x:Name="RootGrid" Background="{ThemeResource ReaderChromeLayerBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Menu bar & current page jump controls -->
+        <!-- Sidebar SplitButton, MenuBar, PagerControl & Search button chrome bar -->
         <Border
             Grid.Row="0"
-            MinHeight="38"
-            Padding="8,2,14,2"
-            Background="{ThemeResource ReaderToolbarBrush}"
-            BorderBrush="{ThemeResource ReaderHairlineBrush}"
-            BorderThickness="0,0,0,1">
-            <Grid ColumnSpacing="12">
+            MinHeight="40"
+            Padding="8,2,10,2"
+            Background="{ThemeResource ReaderToolbarBrush}">
+            <Grid ColumnSpacing="6">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
+
+                <SplitButton
+                    x:Name="SidebarSplitButton"
+                    Grid.Column="0"
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="切换侧边栏"
+                    Click="SidebarSplitButton_Click"
+                    Style="{StaticResource SidebarSplitButtonStyle}"
+                    ToolTipService.ToolTip="点击左半边显示或隐藏侧边栏 · 点击右半边切换目录、缩略图或批注">
+                    <SplitButton.Resources>
+                        <ResourceDictionary>
+                            <ResourceDictionary.ThemeDictionaries>
+                                <ResourceDictionary x:Key="Light">
+                                    <SolidColorBrush x:Key="SplitButtonBackground" Color="{ThemeResource SystemAccentColorDark1}" />
+                                    <SolidColorBrush x:Key="SplitButtonBackgroundPointerOver" Opacity="0.9" Color="{ThemeResource SystemAccentColorDark1}" />
+                                    <SolidColorBrush x:Key="SplitButtonBackgroundPressed" Opacity="0.82" Color="{ThemeResource SystemAccentColorDark2}" />
+                                    <SolidColorBrush x:Key="SplitButtonForeground" Color="#FFFFFFFF" />
+                                    <SolidColorBrush x:Key="SplitButtonForegroundPointerOver" Color="#FFFFFFFF" />
+                                    <SolidColorBrush x:Key="SplitButtonForegroundPressed" Color="#D9FFFFFF" />
+                                    <SolidColorBrush x:Key="SplitButtonForegroundSecondary" Color="#FFFFFFFF" />
+                                    <SolidColorBrush x:Key="SplitButtonForegroundSecondaryPressed" Color="#D9FFFFFF" />
+                                    <SolidColorBrush x:Key="SplitButtonBorderBrush" Color="#18000000" />
+                                    <SolidColorBrush x:Key="SplitButtonBorderBrushPointerOver" Color="#24000000" />
+                                    <SolidColorBrush x:Key="SplitButtonBorderBrushPressed" Color="Transparent" />
+                                    <SolidColorBrush x:Key="SplitButtonBorderBrushDivider" Color="#3DFFFFFF" />
+                                </ResourceDictionary>
+                                <ResourceDictionary x:Key="Dark">
+                                    <SolidColorBrush x:Key="SplitButtonBackground" Color="{ThemeResource SystemAccentColorLight2}" />
+                                    <SolidColorBrush x:Key="SplitButtonBackgroundPointerOver" Opacity="0.9" Color="{ThemeResource SystemAccentColorLight2}" />
+                                    <SolidColorBrush x:Key="SplitButtonBackgroundPressed" Opacity="0.82" Color="{ThemeResource SystemAccentColorLight1}" />
+                                    <SolidColorBrush x:Key="SplitButtonForeground" Color="#FF000000" />
+                                    <SolidColorBrush x:Key="SplitButtonForegroundPointerOver" Color="#FF000000" />
+                                    <SolidColorBrush x:Key="SplitButtonForegroundPressed" Color="#99000000" />
+                                    <SolidColorBrush x:Key="SplitButtonForegroundSecondary" Color="#FF000000" />
+                                    <SolidColorBrush x:Key="SplitButtonForegroundSecondaryPressed" Color="#99000000" />
+                                    <SolidColorBrush x:Key="SplitButtonBorderBrush" Color="#22FFFFFF" />
+                                    <SolidColorBrush x:Key="SplitButtonBorderBrushPointerOver" Color="#30FFFFFF" />
+                                    <SolidColorBrush x:Key="SplitButtonBorderBrushPressed" Color="Transparent" />
+                                    <SolidColorBrush x:Key="SplitButtonBorderBrushDivider" Color="#37000000" />
+                                </ResourceDictionary>
+                                <ResourceDictionary x:Key="HighContrast">
+                                    <SolidColorBrush x:Key="SplitButtonBackground" Color="{ThemeResource SystemColorHighlightColor}" />
+                                    <SolidColorBrush x:Key="SplitButtonBackgroundPointerOver" Color="{ThemeResource SystemColorHighlightColor}" />
+                                    <SolidColorBrush x:Key="SplitButtonBackgroundPressed" Color="{ThemeResource SystemColorHighlightColor}" />
+                                    <SolidColorBrush x:Key="SplitButtonForeground" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                                    <SolidColorBrush x:Key="SplitButtonForegroundPointerOver" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                                    <SolidColorBrush x:Key="SplitButtonForegroundPressed" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                                    <SolidColorBrush x:Key="SplitButtonForegroundSecondary" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                                    <SolidColorBrush x:Key="SplitButtonForegroundSecondaryPressed" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                                    <SolidColorBrush x:Key="SplitButtonBorderBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                                    <SolidColorBrush x:Key="SplitButtonBorderBrushPointerOver" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                                    <SolidColorBrush x:Key="SplitButtonBorderBrushPressed" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                                    <SolidColorBrush x:Key="SplitButtonBorderBrushDivider" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                                </ResourceDictionary>
+                            </ResourceDictionary.ThemeDictionaries>
+                        </ResourceDictionary>
+                    </SplitButton.Resources>
+                    <FontIcon
+                        x:Name="SidebarSplitIcon"
+                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                        FontSize="14"
+                        Glyph="&#xE90C;" />
+                    <SplitButton.Flyout>
+                        <MenuFlyout Opening="SidebarSplitFlyout_Opening" Placement="BottomEdgeAlignedLeft">
+                            <ToggleMenuFlyoutItem
+                                x:Name="SplitMenuOutline"
+                                Click="MenuViewSidebarTab_Click"
+                                Tag="outline"
+                                Text="目录" />
+                            <ToggleMenuFlyoutItem
+                                x:Name="SplitMenuThumbnails"
+                                Click="MenuViewSidebarTab_Click"
+                                Tag="thumbnails"
+                                Text="缩略图" />
+                            <ToggleMenuFlyoutItem
+                                x:Name="SplitMenuAnnotations"
+                                Click="MenuViewSidebarTab_Click"
+                                Tag="annotations"
+                                Text="批注" />
+                        </MenuFlyout>
+                    </SplitButton.Flyout>
+                </SplitButton>
 
                 <MenuBar
                     x:Name="AppMenuBar"
+                    Grid.Column="1"
                     Height="34"
                     VerticalAlignment="Center">
                     <MenuBarItem Title="文件">
@@ -358,15 +442,9 @@
                             Tag="outline"
                             Text="目录" />
                         <ToggleMenuFlyoutItem
-                            x:Name="MenuViewSearchSidebar"
-                            Click="MenuViewSidebarTab_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+Alt+4"
-                            Tag="search"
-                            Text="搜索结果栏" />
-                        <ToggleMenuFlyoutItem
                             x:Name="MenuViewAnnotationsSidebar"
                             Click="MenuViewSidebarTab_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+Alt+5"
+                            KeyboardAcceleratorTextOverride="Ctrl+Alt+4"
                             Tag="annotations"
                             Text="批注列表" />
                         <MenuFlyoutSeparator />
@@ -641,7 +719,7 @@
                         <ToggleMenuFlyoutItem
                             x:Name="MenuAnnotShowList"
                             Click="MenuViewSidebarTab_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+Alt+5"
+                            KeyboardAcceleratorTextOverride="Ctrl+Alt+4"
                             Tag="annotations"
                             Text="显示侧边栏批注列表" />
                     </MenuBarItem>
@@ -693,116 +771,91 @@
                     </MenuBarItem>
                 </MenuBar>
 
-                <StackPanel
-                    Grid.Column="2"
+                <PagerControl
+                    x:Name="PagePager"
+                    Grid.Column="3"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Center"
-                    Orientation="Horizontal"
-                    Spacing="4">
-                    <TextBox
-                        x:Name="PageBox"
-                        Width="48"
-                        Height="30"
-                        Padding="2,3"
-                        VerticalAlignment="Center"
-                        VerticalContentAlignment="Center"
-                        GotFocus="PageBox_GotFocus"
-                        KeyDown="PageBox_KeyDown"
-                        Text="1"
-                        TextAlignment="Center"
-                        ToolTipService.ToolTip="当前页码 · 输入页码按 Enter 跳转 (Ctrl+Alt+G)" />
-                    <TextBlock
-                        x:Name="PageTotalText"
-                        Margin="4,0,2,0"
-                        VerticalAlignment="Center"
-                        FontSize="13"
-                        Foreground="{ThemeResource ReaderCaptionBrush}"
-                        Text="/ 0" />
-                    <Button
-                        x:Name="GoButton"
-                        Height="30"
-                        Padding="10,4"
-                        Click="GoButton_Click"
-                        Style="{StaticResource ToolbarButtonStyle}"
-                        ToolTipService.ToolTip="跳转到输入页码">
-                        <TextBlock FontSize="13" Text="跳转" />
-                    </Button>
-                </StackPanel>
+                    AutomationProperties.Name="页码导航"
+                    DisplayMode="NumberBox"
+                    FirstButtonVisibility="Hidden"
+                    IsEnabled="False"
+                    KeyUp="PagePager_KeyUp"
+                    LastButtonVisibility="Hidden"
+                    NextButtonVisibility="Visible"
+                    NumberOfPages="1"
+                    PrefixText=""
+                    PreviousButtonVisibility="Visible"
+                    SelectedIndexChanged="PagePager_SelectedIndexChanged"
+                    SelectedPageIndex="0"
+                    SuffixText="/"
+                    ToolTipService.ToolTip="当前页码 · 点击左右箭头翻页，或输入页码按 Enter 跳转 (Ctrl+Alt+G)" />
+
+                <Border
+                    Grid.Column="4"
+                    Width="1"
+                    Height="16"
+                    Margin="2,0,2,0"
+                    VerticalAlignment="Center"
+                    Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                <Button
+                    x:Name="TopSearchButton"
+                    Grid.Column="5"
+                    Width="34"
+                    Height="32"
+                    Padding="0"
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="查找"
+                    Click="TopSearchButton_Click"
+                    Style="{StaticResource ToolbarButtonStyle}"
+                    ToolTipService.ToolTip="查找 (Ctrl+F)">
+                    <FontIcon
+                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                        FontSize="14"
+                        Glyph="&#xE721;" />
+                </Button>
             </Grid>
         </Border>
 
-        <!-- Content -->
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-
-            <!-- Outline sidebar -->
-            <Border
-                x:Name="Sidebar"
-                Grid.Column="0"
-                Width="296"
-                Background="{ThemeResource ReaderSidebarBrush}"
-                BorderBrush="{ThemeResource ReaderHairlineBrush}"
-                BorderThickness="0,0,1,0">
-                <Grid>
+        <!-- SplitView: Notepad-style Mica layer sidebar + flush opaque neutral PDF reading canvas -->
+        <SplitView
+            x:Name="ReaderSplitView"
+            Grid.Row="1"
+            Background="Transparent"
+            BorderThickness="0"
+            CornerRadius="0"
+            DisplayMode="Inline"
+            IsPaneOpen="True"
+            LightDismissOverlayMode="Auto"
+            OpenPaneLength="296"
+            PaneBackground="Transparent"
+            PaneClosed="ReaderSplitView_PaneClosed"
+            SizeChanged="ReaderSplitView_SizeChanged">
+            <SplitView.Pane>
+                <Grid x:Name="Sidebar" Background="Transparent">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <Grid Padding="12,10,12,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Border
-                            Padding="2"
-                            Background="{ThemeResource ReaderCardBrush}"
-                            BorderBrush="{ThemeResource ReaderHairlineBrush}"
-                            BorderThickness="1"
-                            CornerRadius="7">
-                            <StackPanel Orientation="Horizontal">
-                                <ToggleButton
-                                    x:Name="SidebarOutlineTab"
-                                    Click="SidebarTab_Click"
-                                    Content="目录"
-                                    IsChecked="True"
-                                    Style="{StaticResource SidebarTabStyle}"
-                                    Tag="outline"
-                                    ToolTipService.ToolTip="目录视图 (Ctrl+Alt+3)" />
-                                <ToggleButton
-                                    x:Name="SidebarThumbnailsTab"
-                                    Click="SidebarTab_Click"
-                                    Content="缩略图"
-                                    Style="{StaticResource SidebarTabStyle}"
-                                    Tag="thumbnails"
-                                    ToolTipService.ToolTip="缩略图视图 (Ctrl+Alt+2)" />
-                                <ToggleButton
-                                    x:Name="SidebarAnnotationsTab"
-                                    Click="SidebarTab_Click"
-                                    Content="批注"
-                                    Style="{StaticResource SidebarTabStyle}"
-                                    Tag="annotations"
-                                    ToolTipService.ToolTip="批注列表视图 (Ctrl+Alt+5)" />
-                                <ToggleButton
-                                    x:Name="SidebarSearchTab"
-                                    Click="SidebarTab_Click"
-                                    Content="搜索"
-                                    Style="{StaticResource SidebarTabStyle}"
-                                    Tag="search"
-                                    ToolTipService.ToolTip="搜索结果视图 (Ctrl+Alt+4)" />
-                            </StackPanel>
-                        </Border>
-                        <TextBlock
-                            x:Name="OutlineCountText"
-                            Grid.Column="1"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            FontSize="11"
-                            Foreground="{ThemeResource ReaderCaptionBrush}" />
-                    </Grid>
-                    <Grid Grid.Row="1">
+
+                    <Border
+                        x:Name="SidebarOverlayBackdrop"
+                        Grid.RowSpan="2"
+                        Background="{ThemeResource ReaderChromeLayerBrush}"
+                        BorderBrush="{ThemeResource ReaderHairlineBrush}"
+                        BorderThickness="0,0,1,0"
+                        IsHitTestVisible="False"
+                        Visibility="Collapsed" />
+
+                    <TextBlock
+                        x:Name="OutlineCountText"
+                        Margin="14,8,12,4"
+                        FontSize="11"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Visibility="Collapsed" />
+
+                    <Grid Grid.Row="1" Margin="0,4,4,0">
                         <Grid x:Name="OutlinePanel">
                             <TreeView
                                 x:Name="OutlineTree"
@@ -891,13 +944,14 @@
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
                             <Border
-                                Padding="10,4,10,8"
+                                Padding="10,6,10,8"
                                 BorderBrush="{ThemeResource ReaderHairlineBrush}"
                                 BorderThickness="0,0,0,1">
                                 <StackPanel Spacing="6">
                                     <Grid ColumnSpacing="4">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <TextBox
@@ -914,11 +968,30 @@
                                             Width="28"
                                             Height="30"
                                             Padding="0"
+                                            AutomationProperties.Name="清除搜索内容"
                                             Click="SearchClearButton_Click"
                                             Style="{StaticResource ToolbarButtonStyle}"
                                             ToolTipService.ToolTip="清除搜索内容"
                                             Visibility="Collapsed">
-                                            <FontIcon FontSize="11" Glyph="&#xE711;" />
+                                            <FontIcon
+                                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                                FontSize="11"
+                                                Glyph="&#xE894;" />
+                                        </Button>
+                                        <Button
+                                            x:Name="SidebarSearchCloseButton"
+                                            Grid.Column="2"
+                                            Width="28"
+                                            Height="30"
+                                            Padding="0"
+                                            AutomationProperties.Name="退出搜索"
+                                            Click="SearchCloseButton_Click"
+                                            Style="{StaticResource ToolbarButtonStyle}"
+                                            ToolTipService.ToolTip="退出搜索 (Esc)">
+                                            <FontIcon
+                                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                                FontSize="11"
+                                                Glyph="&#xE711;" />
                                         </Button>
                                     </Grid>
                                     <Grid ColumnSpacing="4">
@@ -1006,15 +1079,47 @@
                             </Grid>
                         </Grid>
                     </Grid>
-                </Grid>
-            </Border>
 
-            <!-- Page stage -->
-            <Grid
-                x:Name="Stage"
-                Grid.Column="1"
-                Background="{ThemeResource ReaderBackdropBrush}"
-                SizeChanged="Stage_SizeChanged">
+                    <controls:SidebarResizeGrip
+                        x:Name="SidebarResizer"
+                        Grid.RowSpan="2"
+                        Width="7"
+                        HorizontalAlignment="Right"
+                        AutomationProperties.Name="调整侧边栏宽度"
+                        Background="Transparent"
+                        DoubleTapped="SidebarResizer_DoubleTapped"
+                        PointerCaptureLost="SidebarResizer_PointerCaptureLost"
+                        PointerEntered="SidebarResizer_PointerEntered"
+                        PointerExited="SidebarResizer_PointerExited"
+                        PointerMoved="SidebarResizer_PointerMoved"
+                        PointerPressed="SidebarResizer_PointerPressed"
+                        PointerReleased="SidebarResizer_PointerReleased"
+                        ToolTipService.ToolTip="拖拽调整侧栏宽度 · 向左拖到底自动吸附收起 · 双击恢复默认宽度">
+                        <Border
+                            x:Name="SidebarResizerIndicator"
+                            Width="2"
+                            Margin="0,10,1,10"
+                            HorizontalAlignment="Right"
+                            Background="{ThemeResource AccentFillColorDefaultBrush}"
+                            CornerRadius="1"
+                            IsHitTestVisible="False"
+                            Opacity="0" />
+                    </controls:SidebarResizeGrip>
+                </Grid>
+            </SplitView.Pane>
+
+            <SplitView.Content>
+                <!-- Flush Notepad-style opaque content surface -->
+                <Border
+                    x:Name="StageFrame"
+                    Background="{ThemeResource ReaderBackdropBrush}"
+                    BorderBrush="{ThemeResource ReaderHairlineBrush}"
+                    BorderThickness="1,1,0,0"
+                    CornerRadius="0">
+                    <Grid
+                        x:Name="Stage"
+                        Background="Transparent"
+                        SizeChanged="Stage_SizeChanged">
 
                 <ScrollViewer
                     x:Name="ContinuousScroller"
@@ -1056,7 +1161,7 @@
 
                 <Grid
                     x:Name="PagedHost"
-                    Background="{ThemeResource ReaderBackdropBrush}"
+                    Background="Transparent"
                     PointerWheelChanged="PagedHost_PointerWheelChanged"
                     Visibility="Collapsed">
                     <ScrollViewer
@@ -1134,7 +1239,7 @@
                     </Button>
                 </Grid>
 
-                <Grid x:Name="EmptyState" Background="{ThemeResource ReaderBackdropBrush}">
+                <Grid x:Name="EmptyState" Background="Transparent">
                     <StackPanel
                         HorizontalAlignment="Center"
                         Spacing="10"
@@ -1217,75 +1322,6 @@
                     </StackPanel>
                 </Border>
 
-                <Border
-                    x:Name="SearchBar"
-                    Margin="0,12,24,0"
-                    Padding="10,6"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Top"
-                    Background="{ThemeResource ReaderCardBrush}"
-                    BorderBrush="{ThemeResource ReaderHairlineBrush}"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Translation="0,0,28"
-                    Visibility="Collapsed">
-                    <Border.Shadow>
-                        <ThemeShadow />
-                    </Border.Shadow>
-                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                        <FontIcon FontSize="13" Foreground="{ThemeResource ReaderCaptionBrush}" Glyph="&#xE721;" />
-                        <TextBox
-                            x:Name="SearchBox"
-                            Width="200"
-                            Height="30"
-                            Padding="8,4"
-                            VerticalContentAlignment="Center"
-                            KeyDown="SearchBox_KeyDown"
-                            PlaceholderText="查找文字内容…"
-                            TextChanged="SearchBox_TextChanged" />
-                        <ToggleButton
-                            x:Name="SearchMatchCaseToggle"
-                            Click="SearchMatchCaseToggle_Click"
-                            Content="Aa"
-                            Style="{StaticResource SearchOptionToggleStyle}"
-                            ToolTipService.ToolTip="区分大小写" />
-                        <ToggleButton
-                            x:Name="SearchWholeWordToggle"
-                            Click="SearchWholeWordToggle_Click"
-                            Content="全词"
-                            Style="{StaticResource SearchOptionToggleStyle}"
-                            ToolTipService.ToolTip="全词匹配" />
-                        <TextBlock
-                            x:Name="SearchStatusText"
-                            MinWidth="52"
-                            VerticalAlignment="Center"
-                            FontSize="12"
-                            Foreground="{ThemeResource ReaderCaptionBrush}"
-                            TextAlignment="Center" />
-                        <Button
-                            x:Name="SearchPrevButton"
-                            Click="SearchPrevButton_Click"
-                            Style="{StaticResource ToolbarButtonStyle}"
-                            ToolTipService.ToolTip="上一个匹配 (Shift+Enter / Shift+F3)">
-                            <FontIcon FontSize="11" Glyph="&#xE70E;" />
-                        </Button>
-                        <Button
-                            x:Name="SearchNextButton"
-                            Click="SearchNextButton_Click"
-                            Style="{StaticResource ToolbarButtonStyle}"
-                            ToolTipService.ToolTip="下一个匹配 (Enter / F3)">
-                            <FontIcon FontSize="11" Glyph="&#xE70D;" />
-                        </Button>
-                        <Button
-                            x:Name="SearchCloseButton"
-                            Click="SearchCloseButton_Click"
-                            Style="{StaticResource ToolbarButtonStyle}"
-                            ToolTipService.ToolTip="关闭搜索 (Esc)">
-                            <FontIcon FontSize="11" Glyph="&#xE711;" />
-                        </Button>
-                    </StackPanel>
-                </Border>
-
                 <InfoBar
                     x:Name="ErrorBar"
                     Margin="20,14,20,0"
@@ -1293,7 +1329,9 @@
                     VerticalAlignment="Top"
                     IsOpen="False"
                     Severity="Warning" />
-            </Grid>
-        </Grid>
+                    </Grid>
+                </Border>
+            </SplitView.Content>
+        </SplitView>
     </Grid>
 </Page>
