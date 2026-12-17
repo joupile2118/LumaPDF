@@ -23,6 +23,7 @@ public sealed class PdfThumbnailVm : INotifyPropertyChanged
 
     public int PageIndex { get; }
     public string PageLabel { get; }
+    public string AccessibleName => $"第 {PageIndex + 1} 页缩略图";
     public double Width { get; }
     public double Height { get; }
     public int PixelWidth { get; }
@@ -48,11 +49,13 @@ public sealed class PdfThumbnailVm : INotifyPropertyChanged
             _isSelected = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(SelectedRingVisibility));
+            OnPropertyChanged(nameof(SelectedRingOpacity));
             OnPropertyChanged(nameof(LabelOpacity));
         }
     }
 
     public Visibility SelectedRingVisibility => _isSelected ? Visibility.Visible : Visibility.Collapsed;
+    public double SelectedRingOpacity => _isSelected ? 1.0 : 0.0;
     public double LabelOpacity => _isSelected ? 1.0 : 0.68;
 
     public event PropertyChangedEventHandler? PropertyChanged;

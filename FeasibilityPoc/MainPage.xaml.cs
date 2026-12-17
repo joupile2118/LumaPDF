@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -12,6 +13,8 @@ using FeasibilityPoc.Services;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -21,6 +24,7 @@ using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Storage.Pickers;
 using Windows.UI.Core;
+using Windows.UI.ViewManagement;
 using WinRT.Interop;
 using VirtualKey = Windows.System.VirtualKey;
 using VirtualKeyModifiers = Windows.System.VirtualKeyModifiers;
@@ -30,7 +34,7 @@ namespace FeasibilityPoc;
 public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 {
     private const double ContinuousTopMargin = 28;
-    private const double ContinuousPageSpacing = 18;
+    private const double ContinuousPageSpacing = 16;
     private const int MaxReadyPages = 14;
     private const int MaxReadyThumbnails = 64;
     private const int MaxCachedInteractivePages = 40;
@@ -97,8 +101,15 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         ContinuousCenterAnchor ContinuousFallback,
         PagedCenterAnchor PagedFallback);
 
+    private static int _nextRadioScopeId;
+    private readonly string _radioScope = $"page{Interlocked.Increment(ref _nextRadioScopeId)}";
+    private readonly MainWindow? _ownerWindow;
     private readonly AppOptions _options;
+    private MenuBarStandard _menuBarStandard = MenuBarStandard.Microsoft;
     private string? _initialFilePath;
+    private int? _initialRestorePage;
+    private double _initialRestoreRatio;
+    private Action? _workspaceChangedHandler;
     private readonly List<PdfPageVm> _pages = new();
     private readonly List<PdfSpreadRowVm> _spreadRows = new();
     private readonly List<PdfThumbnailVm> _thumbnails = new();
@@ -142,10 +153,8 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private ViewMode _viewMode = ViewMode.Continuous;
     private ViewMode _layoutViewMode = ViewMode.Continuous;
     private SidebarTab _sidebarTab = SidebarTab.Outline;
-    private SidebarTab _lastContentSidebarTab = SidebarTab.Outline;
     private AnnotationToolMode _annotToolMode = AnnotationToolMode.None;
     private AnnotationColorPreset _annotColorPreset = AnnotationColorPreset.Yellow;
-    private bool _wasSidebarOpenBeforeSearch = true;
     private string _searchQueryText = string.Empty;
     private string _lastExecutedSearchQuery = string.Empty;
     private bool _searchMatchCase;
@@ -165,13 +174,25 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private PdfOutlineSource _outlineSource = PdfOutlineSource.None;
     private bool _showSidebar = true;
     private bool _userChoseSidebarTab;
+    private bool _suppressSidebarSelectorSync;
     private bool _isPointerOverSidebar;
+    private bool _showInspector;
+    private bool _isInspectorOverlayMode;
     private const double DefaultSidebarWidth = 296.0;
-    private const double MinSidebarWidth = 248.0;
+    private const double MinSidebarWidth = 268.0;
     private const double MaxSidebarWidth = 460.0;
     private const double SnapCollapseSidebarThreshold = 148.0;
     private const double SnapReopenSidebarThreshold = 180.0;
     private const double OverlayBreakpointWidth = 760.0;
+    private const double InspectorOverlayBreakpointWidth = 960.0;
+    private int _inspectorTabIndex;
+    private int _copyPathFeedbackSeq;
+    private int _lastInspectorPage = -1;
+    private int _lastInspectorPageCount = -1;
+    private string _lastInspectorZoomLabel = string.Empty;
+    private int _lastInspectorOutlineCount = -1;
+    private int _lastInspectorAnnotCount = -1;
+    private bool _lastInspectorUnsaved;
 
     private bool _suppressOutlineSelectionNav;
     private bool _suppressSearchListNav;
@@ -181,6 +202,10 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private bool _isDraggingSidebarResizer;
     private bool _sidebarSnapCollapsedDuringDrag;
     private uint _sidebarResizerPointerId;
+    private readonly UISettings _uiSettings = new();
+    private readonly Dictionary<UIElement, int> _motionTokens = new();
+    private readonly HashSet<UIElement> _hoveredFloatingPagers = new();
+    private long _lastSidebarOpenAnimTick;
     private bool _isInitialized;
     private bool _isDisposed;
     private bool _invertPageColors;
@@ -254,17 +279,95 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     public event Func<MainPage, IReadOnlyList<string>, Task>? OpenFilesRequested;
     public event Action<MainPage>? CloseTabRequested;
 
-    public MainPage() : this(null, null)
+    private MainWindow? OwnerWindow => _ownerWindow ?? App.ActiveWindow;
+
+    public MainPage() : this(null, null, null, null, 0.0)
     {
     }
 
     public MainPage(AppOptions? startupOptions, string? initialFilePath)
+        : this(null, startupOptions, initialFilePath, null, 0.0)
     {
+    }
+
+    public MainPage(
+        MainWindow? ownerWindow,
+        AppOptions? startupOptions,
+        string? initialFilePath,
+        int? initialRestorePage = null,
+        double initialRestoreRatio = 0.0)
+    {
+        _ownerWindow = ownerWindow;
         _options = startupOptions ?? AppOptions.Empty;
         _invertFollowsAppTheme = !_options.InvertColors;
         _invertPageColors = _options.InvertColors;
         _initialFilePath = string.IsNullOrWhiteSpace(initialFilePath) ? _options.FilePath : initialFilePath;
+        _initialRestorePage = initialRestorePage;
+        _initialRestoreRatio = initialRestoreRatio;
         InitializeComponent();
+        AssignScopedRadioGroupNames();
+        WireInteractiveMotionHandlers();
+    }
+
+    private void AssignScopedRadioGroupNames()
+    {
+        string sidebarGroup = $"{_radioScope}.Sidebar";
+        MsMenuViewThumbnails.GroupName = sidebarGroup;
+        MsMenuViewOutline.GroupName = sidebarGroup;
+        MsMenuViewAnnotationsSidebar.GroupName = sidebarGroup;
+        MsMenuViewSearchSidebar.GroupName = sidebarGroup;
+
+        string viewModeGroup = $"{_radioScope}.ViewMode";
+        MsMenuViewContinuous.GroupName = viewModeGroup;
+        MsMenuViewSingle.GroupName = viewModeGroup;
+        MsMenuViewDouble.GroupName = viewModeGroup;
+        MsMenuViewDoubleContinuous.GroupName = viewModeGroup;
+
+        string zoomGroup = $"{_radioScope}.ZoomPreset";
+        MsMenuViewActualSize.GroupName = zoomGroup;
+        MsMenuViewFit.GroupName = zoomGroup;
+        MsMenuViewFitPage.GroupName = zoomGroup;
+        MsMenuViewFitWidth.GroupName = zoomGroup;
+
+        string themeGroup = $"{_radioScope}.Theme";
+        MsMenuThemeSystem.GroupName = themeGroup;
+        MsMenuThemeLight.GroupName = themeGroup;
+        MsMenuThemeDark.GroupName = themeGroup;
+
+        string invertGroup = $"{_radioScope}.Invert";
+        MsMenuInvertFollowApp.GroupName = invertGroup;
+        MsMenuInvertOn.GroupName = invertGroup;
+        MsMenuInvertOff.GroupName = invertGroup;
+
+        string annotToolGroup = $"{_radioScope}.AnnotTool";
+        MsMenuAnnotToolNone.GroupName = annotToolGroup;
+        MsMenuAnnotToolHighlight.GroupName = annotToolGroup;
+        MsMenuAnnotToolUnderline.GroupName = annotToolGroup;
+        MsMenuAnnotToolStrikeOut.GroupName = annotToolGroup;
+        MsMenuAnnotToolSingleSticky.GroupName = annotToolGroup;
+        MsMenuAnnotToolSticky.GroupName = annotToolGroup;
+
+        string annotColorGroup = $"{_radioScope}.AnnotColor";
+        MsMenuAnnotColorYellow.GroupName = annotColorGroup;
+        MsMenuAnnotColorGreen.GroupName = annotColorGroup;
+        MsMenuAnnotColorBlue.GroupName = annotColorGroup;
+        MsMenuAnnotColorPink.GroupName = annotColorGroup;
+        MsMenuAnnotColorPurple.GroupName = annotColorGroup;
+
+        string msStandardGroup = $"{_radioScope}.MsHelpStandard";
+        MsMenuHelpStandardMicrosoft.GroupName = msStandardGroup;
+        MsMenuHelpStandardApple.GroupName = msStandardGroup;
+
+        string appleStandardGroup = $"{_radioScope}.AppleHelpStandard";
+        AppleMenuHelpStandardMicrosoft.GroupName = appleStandardGroup;
+        AppleMenuHelpStandardApple.GroupName = appleStandardGroup;
+    }
+
+    public (int PageIndex, double Ratio) CaptureNavigationSnapshot()
+    {
+        if (_document is null) return (0, 0.0);
+        NavHistoryEntry entry = CaptureCurrentNavEntry();
+        return (entry.PageIndex, entry.Ratio);
     }
 
     public async Task<bool> OpenFileFromShellAsync(string path)
@@ -319,11 +422,17 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         _themePreference = preference;
         _effectiveAppDark = isEffectiveDark;
 
-        string currentText = isEffectiveDark ? "深色" : "浅色";
-        MenuThemeSystem.Text = $"跟随系统（默认 · 当前{currentText}）";
-        MenuThemeSystem.IsChecked = _themePreference == ReaderThemePreference.System;
-        MenuThemeLight.IsChecked = _themePreference == ReaderThemePreference.Light;
-        MenuThemeDark.IsChecked = _themePreference == ReaderThemePreference.Dark;
+        bool isSystem = _themePreference == ReaderThemePreference.System;
+        bool isLight = _themePreference == ReaderThemePreference.Light;
+        bool isDark = _themePreference == ReaderThemePreference.Dark;
+
+        MsMenuThemeSystem.IsChecked = isSystem;
+        MsMenuThemeLight.IsChecked = isLight;
+        MsMenuThemeDark.IsChecked = isDark;
+
+        AppleMenuThemeSystem.IsChecked = isSystem;
+        AppleMenuThemeLight.IsChecked = isLight;
+        AppleMenuThemeDark.IsChecked = isDark;
 
         if (_invertFollowsAppTheme)
         {
@@ -347,6 +456,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     {
         if (_isDisposed || !_isInitialized) return;
         _rasterScale = XamlRoot?.RasterizationScale ?? _rasterScale;
+        PlayEntranceMicroAnimation(Stage, 0f, 4f, startOpacity: 0.72, durationMs: 135);
 
         DispatcherQueue.TryEnqueue(async () =>
         {
@@ -420,6 +530,13 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         ThumbnailRepeater.ItemsSource = null;
         AnnotationsList.ItemsSource = null;
         SearchResultsList.ItemsSource = null;
+        if (_workspaceChangedHandler is not null)
+        {
+            App.WorkspaceChanged -= _workspaceChangedHandler;
+            _workspaceChangedHandler = null;
+        }
+        _motionTokens.Clear();
+        _hoveredFloatingPagers.Clear();
         LeftPageSurface.DataContext = null;
         RightPageSurface.DataContext = null;
         PreviewKeyDown -= MainPage_PreviewKeyDown;
@@ -428,8 +545,12 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         if (_stagePressedHandler is not null)
             Stage.RemoveHandler(UIElement.PointerPressedEvent, _stagePressedHandler);
         if (_menuBarPressedHandler is not null)
-            AppMenuBar.RemoveHandler(UIElement.PointerPressedEvent, _menuBarPressedHandler);
-        AppMenuBar.GettingFocus -= AppMenuBar_GettingFocus;
+        {
+            MicrosoftMenuBar.RemoveHandler(UIElement.PointerPressedEvent, _menuBarPressedHandler);
+            AppleMenuBar.RemoveHandler(UIElement.PointerPressedEvent, _menuBarPressedHandler);
+        }
+        MicrosoftMenuBar.GettingFocus -= AppMenuBar_GettingFocus;
+        AppleMenuBar.GettingFocus -= AppMenuBar_GettingFocus;
         Sidebar.PointerEntered -= Sidebar_PointerEntered;
         Sidebar.PointerExited -= Sidebar_PointerExited;
         OutlineTree.ItemInvoked -= OutlineTree_ItemInvoked;
@@ -461,8 +582,14 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         TraceLog.Write("PageRoot_Loaded");
 
         _rasterScale = XamlRoot?.RasterizationScale ?? 1.0;
-        _themePreference = App.MainWindow?.CurrentThemePreference ?? ParseTheme(_options.Theme);
-        bool effectiveDark = App.MainWindow?.IsEffectiveDarkTheme ?? (ActualTheme == ElementTheme.Dark);
+        _themePreference = OwnerWindow?.CurrentThemePreference ?? ParseTheme(_options.Theme);
+        _menuBarStandard = OwnerWindow?.CurrentMenuBarStandard
+            ?? (Application.Current is App appForMenu
+                ? appForMenu.GlobalMenuBarStandard
+                : (_options.MenuBar?.ToLowerInvariant() is "apple" or "macos"
+                    ? MenuBarStandard.Apple
+                    : MenuBarStandard.Microsoft));
+        bool effectiveDark = OwnerWindow?.IsEffectiveDarkTheme ?? (ActualTheme == ElementTheme.Dark);
         _viewMode = ParseMode(_options.Mode) ?? ViewMode.Continuous;
 
         if (_options.ShowSidebar is bool showSidebar)
@@ -471,9 +598,18 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         }
         UpdateSplitViewAndStageChrome();
 
+        if (LeftPageShadow.Receivers.Count == 0)
+            LeftPageShadow.Receivers.Add(PagedShadowReceiver);
+        if (RightPageShadow.Receivers.Count == 0)
+            RightPageShadow.Receivers.Add(PagedShadowReceiver);
+        if (BannerShadow.Receivers.Count == 0)
+            BannerShadow.Receivers.Add(StageShadowReceiver);
+
         _invertFollowsAppTheme = !_options.InvertColors;
         _invertPageColors = _options.InvertColors || (_invertFollowsAppTheme && effectiveDark);
-        EnsureMenuAcceleratorHintsVisible(AppMenuBar);
+        EnsureMenuAcceleratorHintsVisible(MicrosoftMenuBar);
+        EnsureMenuAcceleratorHintsVisible(AppleMenuBar);
+        SyncMenuBarStandard(_menuBarStandard);
         SyncThemeChrome(_themePreference, effectiveDark);
         UpdateInvertColorsChrome();
         UpdateModeButtons();
@@ -512,8 +648,20 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         _menuBarPressedHandler = new PointerEventHandler((_, _) => RefreshAllMenuStates());
         Stage.AddHandler(UIElement.PointerWheelChangedEvent, _stageWheelHandler, handledEventsToo: true);
         Stage.AddHandler(UIElement.PointerPressedEvent, _stagePressedHandler, handledEventsToo: true);
-        AppMenuBar.AddHandler(UIElement.PointerPressedEvent, _menuBarPressedHandler, handledEventsToo: true);
-        AppMenuBar.GettingFocus += AppMenuBar_GettingFocus;
+        MicrosoftMenuBar.AddHandler(UIElement.PointerPressedEvent, _menuBarPressedHandler, handledEventsToo: true);
+        AppleMenuBar.AddHandler(UIElement.PointerPressedEvent, _menuBarPressedHandler, handledEventsToo: true);
+        MicrosoftMenuBar.GettingFocus += AppMenuBar_GettingFocus;
+        AppleMenuBar.GettingFocus += AppMenuBar_GettingFocus;
+        _workspaceChangedHandler = () =>
+        {
+            if (_isDisposed) return;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!_isDisposed && _isInitialized)
+                    RefreshWindowMenuItems();
+            });
+        };
+        App.WorkspaceChanged += _workspaceChangedHandler;
         Sidebar.PointerEntered += Sidebar_PointerEntered;
         Sidebar.PointerExited += Sidebar_PointerExited;
         OutlineTree.ItemInvoked += OutlineTree_ItemInvoked;
@@ -536,8 +684,17 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             return;
         }
 
-        if (_options.Page is int page && page > 0)
+        if (_initialRestorePage is int restorePage && restorePage >= 0)
+        {
+            double restoreRatio = _initialRestoreRatio;
+            _initialRestorePage = null;
+            _initialRestoreRatio = 0.0;
+            await NavigateToLocationAsync(restorePage, restoreRatio, animate: false);
+        }
+        else if (_options.Page is int page && page > 0)
+        {
             await NavigateToPageAsync(page - 1, animate: false);
+        }
 
         if (_options.Benchmark)
         {
@@ -562,9 +719,14 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
     private void ThemeButton_Click(object sender, RoutedEventArgs e)
     {
-        if (App.MainWindow is not null)
+        if (Application.Current is App app)
         {
-            App.MainWindow.CycleThemePreference();
+            app.CycleGlobalThemePreference();
+            return;
+        }
+        if (OwnerWindow is not null)
+        {
+            OwnerWindow.CycleThemePreference();
             return;
         }
 
@@ -581,11 +743,70 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
     private void UpdateInvertColorsChrome()
     {
-        string state = _invertPageColors ? "已开启" : "已关闭";
-        MenuInvertFollowApp.Text = $"跟随软件深浅色（默认 · 当前{state}）";
-        MenuInvertFollowApp.IsChecked = _invertFollowsAppTheme;
-        MenuInvertOn.IsChecked = !_invertFollowsAppTheme && _invertPageColors;
-        MenuInvertOff.IsChecked = !_invertFollowsAppTheme && !_invertPageColors;
+        bool followApp = _invertFollowsAppTheme;
+        bool invertOn = !_invertFollowsAppTheme && _invertPageColors;
+        bool invertOff = !_invertFollowsAppTheme && !_invertPageColors;
+
+        MsMenuInvertFollowApp.IsChecked = followApp;
+        MsMenuInvertOn.IsChecked = invertOn;
+        MsMenuInvertOff.IsChecked = invertOff;
+
+        AppleMenuInvertFollowApp.IsChecked = followApp;
+        AppleMenuInvertOn.IsChecked = invertOn;
+        AppleMenuInvertOff.IsChecked = invertOff;
+    }
+
+    public void SyncMenuBarStandard(MenuBarStandard standard)
+    {
+        _menuBarStandard = standard;
+        MicrosoftMenuBar.Visibility = standard == MenuBarStandard.Microsoft
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        AppleMenuBar.Visibility = standard == MenuBarStandard.Apple
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        bool isMicrosoft = standard == MenuBarStandard.Microsoft;
+        ToolTipService.SetToolTip(PagePager, isMicrosoft
+            ? "当前页码 · 点击左右箭头翻页，或输入页码按 Enter 跳转 (Ctrl+G)"
+            : "当前页码 · 点击左右箭头翻页，或输入页码按 Enter 跳转 (Ctrl+Alt+G)");
+        MsMenuHelpStandardMicrosoft.IsChecked = isMicrosoft;
+        MsMenuHelpStandardApple.IsChecked = !isMicrosoft;
+        AppleMenuHelpStandardMicrosoft.IsChecked = isMicrosoft;
+        AppleMenuHelpStandardApple.IsChecked = !isMicrosoft;
+
+        if (_isInitialized && !_isDisposed)
+            RefreshAllMenuStates();
+    }
+
+    private void MenuBarStandard_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string tag })
+            return;
+
+        MenuBarStandard target = string.Equals(tag, "apple", StringComparison.OrdinalIgnoreCase)
+            ? MenuBarStandard.Apple
+            : MenuBarStandard.Microsoft;
+
+        bool isMicrosoft = _menuBarStandard == MenuBarStandard.Microsoft;
+        MsMenuHelpStandardMicrosoft.IsChecked = isMicrosoft;
+        MsMenuHelpStandardApple.IsChecked = !isMicrosoft;
+        AppleMenuHelpStandardMicrosoft.IsChecked = isMicrosoft;
+        AppleMenuHelpStandardApple.IsChecked = !isMicrosoft;
+
+        if (target == _menuBarStandard)
+            return;
+
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_isDisposed) return;
+            if (Application.Current is App app)
+                app.SetGlobalMenuBarStandard(target);
+            else if (OwnerWindow is not null)
+                OwnerWindow.SetMenuBarStandard(target);
+            else
+                SyncMenuBarStandard(target);
+        });
     }
 
     private void AppMenuBar_GettingFocus(UIElement sender, GettingFocusEventArgs args)
@@ -600,38 +821,116 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         UpdateSidebarChrome();
         UpdateInvertColorsChrome();
         UpdateAnnotationMenuChrome();
-        MenuViewFullScreen.IsChecked = App.MainWindow?.IsFullScreen == true;
+
+        bool isFull = OwnerWindow?.IsFullScreen == true;
+        MsMenuViewFullScreen.IsChecked = isFull;
+        AppleMenuViewToggleFullScreen.Text = isFull ? "退出全屏幕" : "进入全屏幕";
+
+        UpdateInspectorChrome();
         RefreshWindowMenuItems();
     }
 
+    private void WindowMenuBarItem_PointerEntered(object sender, PointerRoutedEventArgs e)
+        => RefreshWindowMenuItems();
+
     private void RefreshWindowMenuItems()
     {
-        MainWindow? window = App.MainWindow;
-        int tabCount = window?.TabCount ?? 1;
-        MenuWindowNextTab.IsEnabled = tabCount > 1;
-        MenuWindowPrevTab.IsEnabled = tabCount > 1;
-        MenuWindowCloseOthers.IsEnabled = tabCount > 1;
-        MenuWindowCloseRight.IsEnabled = window?.CanCloseTabsToRightFor(this) == true;
+        if (_isDisposed) return;
 
-        int sepIdx = WindowMenuBarItem.Items.IndexOf(MenuWindowTabListSeparator);
-        if (sepIdx >= 0)
+        MainWindow? window = OwnerWindow;
+        int tabCount = window?.TabCount ?? 1;
+        bool canMultiTab = tabCount > 1;
+        bool canCloseRight = window?.CanCloseTabsToRightFor(this) == true;
+
+        MsMenuWindowMoveTabToNewWindow.IsEnabled = canMultiTab;
+        MsMenuWindowNextTab.IsEnabled = canMultiTab;
+        MsMenuWindowPrevTab.IsEnabled = canMultiTab;
+        MsMenuWindowCloseOthers.IsEnabled = canMultiTab;
+        MsMenuWindowCloseRight.IsEnabled = canCloseRight;
+
+        AppleMenuWindowMinimize.IsEnabled = window?.CanMinimize == true;
+        AppleMenuWindowMoveTabToNewWindow.IsEnabled = canMultiTab;
+        AppleMenuWindowNextTab.IsEnabled = canMultiTab;
+        AppleMenuWindowPrevTab.IsEnabled = canMultiTab;
+        AppleMenuWindowCloseOthers.IsEnabled = canMultiTab;
+
+        ClearDynamicMenuItemsAfter(MsWindowMenuBarItem, MsMenuWindowTabListSeparator);
+        ClearDynamicMenuItemsAfter(AppleWindowMenuBarItem, AppleMenuWindowTabListSeparator);
+
+        IReadOnlyList<MainWindow> allWindows = Application.Current is App
+            ? App.OpenWindows
+            : Array.Empty<MainWindow>();
+        if (allWindows.Count == 0 && window is not null)
+            allWindows = new[] { window };
+
+        AppleMenuWindowBringAllToFront.IsEnabled = allWindows.Count > 1;
+        if (allWindows.Count == 0)
+            return;
+
+        bool multiWindow = allWindows.Count > 1;
+        int displayNumber = 0;
+        string msTabListGroup = $"{_radioScope}.MsWinTabs";
+
+        for (int winIdx = 0; winIdx < allWindows.Count; winIdx++)
         {
-            for (int i = WindowMenuBarItem.Items.Count - 1; i > sepIdx; i--)
-                WindowMenuBarItem.Items.RemoveAt(i);
+            MainWindow candidateWin = allWindows[winIdx];
+            if (candidateWin.IsClosed)
+                continue;
+
+            bool isCurrentWin = ReferenceEquals(candidateWin, window);
+            IReadOnlyList<(int Index, MainPage Page, bool IsSelected)> entries = candidateWin.GetOpenTabEntries();
+            bool winHasAnyPdf = entries.Any(e => e.Page.HasDocument);
+
+            foreach (var entry in entries)
+            {
+                MainPage targetPage = entry.Page;
+                bool isThisPage = ReferenceEquals(targetPage, this);
+
+                if (multiWindow && !targetPage.HasDocument && !isThisPage && (winHasAnyPdf || !entry.IsSelected))
+                    continue;
+
+                displayNumber++;
+                string suffix = multiWindow
+                    ? (isCurrentWin ? $"  [窗口 {winIdx + 1} · 当前]" : $"  [窗口 {winIdx + 1}]")
+                    : string.Empty;
+                string label = $"{displayNumber}. {targetPage.TabTitle}{suffix}";
+
+                MainWindow capturedWin = candidateWin;
+                MainPage capturedPage = targetPage;
+
+                var msItem = new RadioMenuFlyoutItem
+                {
+                    Text = label,
+                    GroupName = msTabListGroup,
+                    IsChecked = isThisPage
+                };
+                if (displayNumber <= 9)
+                    msItem.AccessKey = displayNumber.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (!string.IsNullOrEmpty(targetPage.TabToolTip))
+                    ToolTipService.SetToolTip(msItem, targetPage.TabToolTip);
+                msItem.Click += (_, _) => capturedWin.ActivateAndSelectPage(capturedPage);
+                MsWindowMenuBarItem.Items.Add(msItem);
+
+                var appleItem = new ToggleMenuFlyoutItem
+                {
+                    Text = label,
+                    IsChecked = isThisPage
+                };
+                if (!string.IsNullOrEmpty(targetPage.TabToolTip))
+                    ToolTipService.SetToolTip(appleItem, targetPage.TabToolTip);
+                appleItem.Click += (_, _) => capturedWin.ActivateAndSelectPage(capturedPage);
+                AppleWindowMenuBarItem.Items.Add(appleItem);
+            }
         }
 
-        if (window is null) return;
-
-        foreach (var summary in window.GetOpenTabSummaries(this))
+        static void ClearDynamicMenuItemsAfter(MenuBarItem menuBarItem, MenuFlyoutSeparator separator)
         {
-            int targetIndex = summary.Index;
-            var item = new ToggleMenuFlyoutItem
+            int sepIdx = menuBarItem.Items.IndexOf(separator);
+            if (sepIdx >= 0)
             {
-                Text = $"{summary.Index + 1}. {summary.Title}",
-                IsChecked = summary.IsSelected
-            };
-            item.Click += (_, _) => App.MainWindow?.SelectTabAt(targetIndex);
-            WindowMenuBarItem.Items.Add(item);
+                for (int i = menuBarItem.Items.Count - 1; i > sepIdx; i--)
+                    menuBarItem.Items.RemoveAt(i);
+            }
         }
     }
 
@@ -641,7 +940,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             AttachMenuAcceleratorHints(barItem.Items);
     }
 
-    private static void AttachMenuAcceleratorHints(IList<MenuFlyoutItemBase> items)
+    internal static void AttachMenuAcceleratorHints(IList<MenuFlyoutItemBase> items)
     {
         foreach (MenuFlyoutItemBase item in items)
         {
@@ -664,8 +963,14 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         }
     }
 
+    private void MenuFileNewWindow_Click(object sender, RoutedEventArgs e)
+        => App.CurrentApp.CreateAndActivateWindow(cascadeFrom: OwnerWindow);
+
     private void MenuFileNewTab_Click(object sender, RoutedEventArgs e)
-        => App.MainWindow?.CreateNewEmptyTab();
+        => OwnerWindow?.CreateNewEmptyTab();
+
+    private void MenuFileCloseWindow_Click(object sender, RoutedEventArgs e)
+        => OwnerWindow?.Close();
 
     private void MenuFileCloseTab_Click(object sender, RoutedEventArgs e)
     {
@@ -709,7 +1014,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
             if (!fileExists && (string.IsNullOrWhiteSpace(parentDir) || !Directory.Exists(parentDir)))
             {
-                ShowError("无法在资源管理器中显示", $"找不到文件或所在目录：{fullPath}");
+                ShowError("无法在文件资源管理器中显示", $"找不到文件或所在目录：{fullPath}");
                 return;
             }
 
@@ -747,18 +1052,75 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         }
         catch (Exception ex)
         {
-            ShowError("无法在资源管理器中显示", ex.Message);
+            ShowError("无法在文件资源管理器中显示", ex.Message);
         }
     }
 
-    private async void MenuFileDocInfo_Click(object sender, RoutedEventArgs e)
+    private void MenuFileDocInfo_Click(object sender, RoutedEventArgs e)
+        => SetInspectorVisible(true);
+
+    private void MenuToggleInspector_Click(object sender, RoutedEventArgs e)
+        => ToggleInspectorPane();
+
+    private void TopInspectorButton_Click(object sender, RoutedEventArgs e)
+        => SetInspectorVisible(TopInspectorButton.IsChecked == true);
+
+    private void InspectorCloseButton_Click(object sender, RoutedEventArgs e)
+        => SetInspectorVisible(false);
+
+    private void InspectorSelectorBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        try { await ShowDocumentInfoDialogAsync(); }
-        catch (Exception ex) { ShowError("无法显示文档信息", ex.Message); }
+        if (InspectorContentScroller is null)
+            return;
+
+        if (sender.SelectedItem?.Tag is string tag && int.TryParse(tag, out int idx))
+            SelectInspectorTab(idx);
     }
 
-    private void MenuFileExit_Click(object sender, RoutedEventArgs e)
-        => App.MainWindow?.Close();
+    private void InspectorOpenAnnotationsPaneLink_Click(object sender, RoutedEventArgs e)
+    {
+        SetSidebarVisible(true);
+        SetSidebarTab(SidebarTab.Annotations, fromUser: true);
+        if (_isInspectorOverlayMode)
+            SetInspectorVisible(false);
+    }
+
+    private async void InspectorCopyPathButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_document is null || string.IsNullOrWhiteSpace(_document.FilePath))
+            return;
+
+        var package = new DataPackage();
+        package.SetText(_document.FilePath);
+        Clipboard.SetContent(package);
+
+        int seq = ++_copyPathFeedbackSeq;
+        InspectorCopyPathLabel.Text = "已复制";
+        InspectorCopyPathIcon.Glyph = "\uE73E";
+        AutomationProperties.SetName(InspectorCopyPathButton, "已复制路径");
+        try
+        {
+            await Task.Delay(1500);
+            if (!_isDisposed && seq == _copyPathFeedbackSeq)
+            {
+                InspectorCopyPathLabel.Text = "复制路径";
+                InspectorCopyPathIcon.Glyph = "\uE8C8";
+                AutomationProperties.SetName(InspectorCopyPathButton, "复制路径");
+            }
+        }
+        catch
+        {
+            // Ignore transient UI cleanup errors.
+        }
+    }
+
+    private async void MenuFileExit_Click(object sender, RoutedEventArgs e)
+    {
+        if (Application.Current is App app)
+            await app.RequestExitAllWindowsAsync();
+        else
+            OwnerWindow?.Close();
+    }
 
     private async void MenuEditUndo_Click(object sender, RoutedEventArgs e)
     {
@@ -790,8 +1152,30 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private void MenuEditFind_Click(object sender, RoutedEventArgs e)
         => OpenSidebarSearch();
 
-    private void TopSearchButton_Click(object sender, RoutedEventArgs e)
-        => OpenSidebarSearch();
+    private void TopNavigationButton_Click(object sender, RoutedEventArgs e)
+        => SetSidebarVisible(TopNavigationButton.IsChecked == true);
+
+    private void SidebarCloseButton_Click(object sender, RoutedEventArgs e)
+        => SetSidebarVisible(false);
+
+    private void SidebarSelectorBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        if (_suppressSidebarSelectorSync || SidebarContentHost is null || !_isInitialized)
+            return;
+
+        if (sender.SelectedItem?.Tag is string tag)
+        {
+            SidebarTab target = tag switch
+            {
+                "thumbnails" => SidebarTab.Thumbnails,
+                "annotations" => SidebarTab.Annotations,
+                "search" => SidebarTab.Search,
+                _ => SidebarTab.Outline
+            };
+            if (_sidebarTab != target)
+                SetSidebarTab(target, fromUser: true);
+        }
+    }
 
     private async void MenuEditUseSelectionForFind_Click(object sender, RoutedEventArgs e)
     {
@@ -799,18 +1183,12 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         catch (Exception ex) { ShowError("无法查找所选内容", ex.Message); }
     }
 
-    private void SidebarSplitButton_Click(SplitButton sender, SplitButtonClickEventArgs args)
-        => ToggleSidebar();
-
-    private void SidebarSplitFlyout_Opening(object sender, object e)
-        => UpdateSidebarChrome();
-
     private void MenuViewShowSidebar_Click(object sender, RoutedEventArgs e)
         => ToggleSidebar();
 
     private void MenuViewSidebarTab_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is ToggleMenuFlyoutItem { Tag: string tag })
+        if (sender is FrameworkElement { Tag: string tag })
         {
             SidebarTab target = tag switch
             {
@@ -822,6 +1200,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             SetSidebarVisible(true);
             SetSidebarTab(target, fromUser: true);
         }
+        UpdateSidebarChrome();
     }
 
     private async void MenuViewShowAnnotations_Click(object sender, RoutedEventArgs e)
@@ -887,7 +1266,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
     private void MenuAnnotColor_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is ToggleMenuFlyoutItem { Tag: string tag })
+        if (sender is FrameworkElement { Tag: string tag })
         {
             _annotColorPreset = tag switch
             {
@@ -903,13 +1282,14 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
     private void MenuAnnotToolMode_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is ToggleMenuFlyoutItem { Tag: string tag })
+        if (sender is FrameworkElement { Tag: string tag })
         {
             AnnotationToolMode target = tag switch
             {
                 "highlight" => AnnotationToolMode.AutoHighlight,
                 "underline" => AnnotationToolMode.AutoUnderline,
                 "strikeout" => AnnotationToolMode.AutoStrikeOut,
+                "single-sticky" => AnnotationToolMode.PlaceSingleSticky,
                 "sticky" => AnnotationToolMode.PlaceContinuousSticky,
                 _ => AnnotationToolMode.None
             };
@@ -928,7 +1308,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     {
         try
         {
-            if (sender is not ToggleMenuFlyoutItem { Tag: string tag } || ParseMode(tag) is not ViewMode mode)
+            if (sender is not FrameworkElement { Tag: string tag } || ParseMode(tag) is not ViewMode mode)
                 return;
 
             if (_document is null)
@@ -1009,22 +1389,31 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
     private void MenuThemeSystem_Click(object sender, RoutedEventArgs e)
     {
-        App.MainWindow?.SetThemePreference(ReaderThemePreference.System);
-        if (App.MainWindow is null)
+        if (Application.Current is App app)
+            app.SetGlobalThemePreference(ReaderThemePreference.System);
+        else if (OwnerWindow is not null)
+            OwnerWindow.SetThemePreference(ReaderThemePreference.System);
+        else
             SyncThemeChrome(ReaderThemePreference.System, ActualTheme == ElementTheme.Dark);
     }
 
     private void MenuThemeLight_Click(object sender, RoutedEventArgs e)
     {
-        App.MainWindow?.SetThemePreference(ReaderThemePreference.Light);
-        if (App.MainWindow is null)
+        if (Application.Current is App app)
+            app.SetGlobalThemePreference(ReaderThemePreference.Light);
+        else if (OwnerWindow is not null)
+            OwnerWindow.SetThemePreference(ReaderThemePreference.Light);
+        else
             SyncThemeChrome(ReaderThemePreference.Light, isEffectiveDark: false);
     }
 
     private void MenuThemeDark_Click(object sender, RoutedEventArgs e)
     {
-        App.MainWindow?.SetThemePreference(ReaderThemePreference.Dark);
-        if (App.MainWindow is null)
+        if (Application.Current is App app)
+            app.SetGlobalThemePreference(ReaderThemePreference.Dark);
+        else if (OwnerWindow is not null)
+            OwnerWindow.SetThemePreference(ReaderThemePreference.Dark);
+        else
             SyncThemeChrome(ReaderThemePreference.Dark, isEffectiveDark: true);
     }
 
@@ -1057,8 +1446,10 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
     private void MenuViewFullScreen_Click(object sender, RoutedEventArgs e)
     {
-        App.MainWindow?.ToggleFullScreen();
-        MenuViewFullScreen.IsChecked = App.MainWindow?.IsFullScreen == true;
+        OwnerWindow?.ToggleFullScreen();
+        bool isFull = OwnerWindow?.IsFullScreen == true;
+        MsMenuViewFullScreen.IsChecked = isFull;
+        AppleMenuViewToggleFullScreen.Text = isFull ? "退出全屏幕" : "进入全屏幕";
     }
 
     private async void MenuGoPageUp_Click(object sender, RoutedEventArgs e)
@@ -1096,17 +1487,87 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private void MenuGoToPage_Click(object sender, RoutedEventArgs e)
         => FocusGoToPageBox();
 
+    private async void AppleMenuGoToPageDialog_Click(object sender, RoutedEventArgs e)
+    {
+        try { await ShowGoToPageDialogAsync(); }
+        catch (Exception ex) { ShowError("无法前往页码", ex.Message); }
+    }
+
+    private async Task ShowGoToPageDialogAsync()
+    {
+        if (_document is null || _document.PageCount <= 0)
+            return;
+
+        int count = _document.PageCount;
+        var numberBox = new NumberBox
+        {
+            Minimum = 1,
+            Maximum = count,
+            Value = Math.Clamp(_currentPage + 1, 1, count),
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
+            SmallChange = 1,
+            LargeChange = 10
+        };
+        numberBox.Loaded += (_, _) =>
+        {
+            numberBox.Focus(FocusState.Keyboard);
+            if (FindDescendant<TextBox>(numberBox) is TextBox innerTb)
+                innerTb.SelectAll();
+        };
+
+        var panel = new StackPanel { Spacing = 8, Width = 280 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"输入页码 (1 – {count})：",
+            Style = (Style)Application.Current.Resources["BodyTextBlockStyle"]
+        });
+        panel.Children.Add(numberBox);
+
+        var dialog = new ContentDialog
+        {
+            Title = "前往页码",
+            Content = panel,
+            PrimaryButtonText = "好",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        ContentDialogResult result = await ShowExclusiveDialogResultAsync(dialog);
+        if (result == ContentDialogResult.Primary && !double.IsNaN(numberBox.Value) && _document is not null)
+        {
+            int targetIdx = Math.Clamp((int)Math.Round(numberBox.Value), 1, _document.PageCount) - 1;
+            await NavigateWithHistoryAsync(targetIdx, 0.0, animate: false);
+        }
+    }
+
+    private void AppleMenuWindowMinimize_Click(object sender, RoutedEventArgs e)
+        => OwnerWindow?.MinimizeWindow();
+
+    private void AppleMenuWindowBringAllToFront_Click(object sender, RoutedEventArgs e)
+    {
+        if (Application.Current is App app)
+            app.BringAllWindowsToFront(OwnerWindow);
+        else
+            OwnerWindow?.BringToFront();
+    }
+
+    private void MenuWindowMoveTabToNewWindow_Click(object sender, RoutedEventArgs e)
+    {
+        if (OwnerWindow is MainWindow win)
+            _ = win.MoveTabToNewWindowAsync(this);
+    }
+
     private void MenuWindowNextTab_Click(object sender, RoutedEventArgs e)
-        => App.MainWindow?.SelectNextTab();
+        => OwnerWindow?.SelectNextTab();
 
     private void MenuWindowPrevTab_Click(object sender, RoutedEventArgs e)
-        => App.MainWindow?.SelectPreviousTab();
+        => OwnerWindow?.SelectPreviousTab();
 
     private void MenuWindowCloseOthers_Click(object sender, RoutedEventArgs e)
-        => App.MainWindow?.CloseOtherTabsFor(this);
+        => OwnerWindow?.CloseOtherTabsFor(this);
 
     private void MenuWindowCloseRight_Click(object sender, RoutedEventArgs e)
-        => App.MainWindow?.CloseTabsToRightFor(this);
+        => OwnerWindow?.CloseTabsToRightFor(this);
 
     private async void MenuHelpShortcuts_Click(object sender, RoutedEventArgs e)
     {
@@ -1126,6 +1587,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             return ContentDialogResult.None;
 
         dialog.XamlRoot = XamlRoot;
+        dialog.RequestedTheme = ActualTheme;
         _activeDialog = dialog;
         try
         {
@@ -1142,123 +1604,337 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private Task ShowExclusiveDialogAsync(ContentDialog dialog)
         => ShowExclusiveDialogResultAsync(dialog);
 
-    private async Task ShowDocumentInfoDialogAsync()
+    private static void SetOptionalInspectorRow(FrameworkElement row, TextBlock valueBlock, string? raw)
     {
-        if (_document is null) return;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            row.Visibility = Visibility.Collapsed;
+            valueBlock.Text = string.Empty;
+        }
+        else
+        {
+            valueBlock.Text = raw.Trim();
+            row.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void UpdateInspectorContentHostVisibility()
+    {
+        if (InspectorEmptyPanel is null || InspectorContentScroller is null)
+            return;
+
+        if (_document is null)
+        {
+            InspectorEmptyPanel.Visibility = Visibility.Visible;
+            InspectorContentScroller.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        InspectorEmptyPanel.Visibility = Visibility.Collapsed;
+        InspectorContentScroller.Visibility = Visibility.Visible;
+        InspectorGeneralPanel.Visibility = _inspectorTabIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
+        InspectorSecurityPanel.Visibility = _inspectorTabIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        InspectorLayoutPanel.Visibility = _inspectorTabIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SelectInspectorTab(int index)
+    {
+        _inspectorTabIndex = Math.Clamp(index, 0, 2);
+        UpdateInspectorContentHostVisibility();
+        InspectorContentScroller.ChangeView(null, 0, null, disableAnimation: true);
+    }
+
+    private void ToggleInspectorPane() => SetInspectorVisible(!_showInspector);
+
+    private void SetInspectorVisible(bool visible)
+    {
+        if (_showInspector == visible)
+        {
+            if (visible)
+                InspectorContentScroller.ChangeView(null, 0, null);
+            UpdateInspectorChrome();
+            return;
+        }
+
+        _showInspector = visible;
+        UpdateSplitViewAndStageChrome();
+        UpdateInspectorChrome();
+        if (visible)
+        {
+            RefreshInspectorStaticDocumentFields();
+            RefreshInspectorLiveContextFields(force: true);
+            PlayEntranceMicroAnimation(InspectorPane, 8f, 0f, startOpacity: 0.55, durationMs: 140);
+        }
+        if (_document is not null)
+            RestartResizeTimer();
+    }
+
+    private void UpdateInspectorChrome()
+    {
+        bool isApple = _menuBarStandard == MenuBarStandard.Apple;
+        string paneTitle = isApple ? "检查器" : "详细信息";
+        MsMenuViewDetailsPane.IsChecked = _showInspector;
+        MsMenuFileDocInfo.IsEnabled = _document is not null;
+        AppleMenuToolsInspector.IsEnabled = true;
+        AppleMenuToolsInspector.Text = _showInspector ? "隐藏检查器" : "显示检查器";
+        TopInspectorButton.IsChecked = _showInspector;
+
+        string tip = isApple ? "检查器 (Ctrl+I)" : "详细信息窗格 (Ctrl+I)";
+        ToolTipService.SetToolTip(TopInspectorButton, tip);
+        AutomationProperties.SetName(TopInspectorButton, paneTitle);
+
+        if (InspectorHeaderTitleText is not null)
+            InspectorHeaderTitleText.Text = paneTitle;
+        if (InspectorCloseButton is not null)
+        {
+            AutomationProperties.SetName(InspectorCloseButton, $"关闭{paneTitle}");
+            ToolTipService.SetToolTip(InspectorCloseButton, $"关闭{paneTitle} (Ctrl+I)");
+        }
+        if (InspectorOpenAnnotationsPaneLink is not null)
+            InspectorOpenAnnotationsPaneLink.Content = isApple ? "在“高亮与笔记”中查看" : "在导航窗格中查看";
+    }
+
+    private void RefreshInspectorStaticDocumentFields()
+    {
+        _lastInspectorPage = -1;
+        UpdateInspectorContentHostVisibility();
+        if (_document is null || !_showInspector)
+            return;
 
         string filePath = _document.FilePath;
-        string fileName = Path.GetFileName(filePath);
-        long bytes = File.Exists(filePath) ? new FileInfo(filePath).Length : 0;
-        int currentIndex = Math.Clamp(_currentPage, 0, Math.Max(0, _document.PageCount - 1));
-        PdfPageInfo pageInfo = _document.Pages[currentIndex];
-        double widthMm = pageInfo.WidthPoints * 25.4 / 72.0;
-        double heightMm = pageInfo.HeightPoints * 25.4 / 72.0;
+        PdfDocumentMetadata meta = _document.Metadata;
 
-        var grid = new Grid { ColumnSpacing = 14, RowSpacing = 8 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-        AddInfoRow(grid, 0, "文件名", fileName, selectable: true);
-        AddInfoRow(grid, 1, "文件路径", filePath, selectable: true);
-        AddInfoRow(grid, 2, "总页数", $"{_document.PageCount} 页", selectable: false);
-        AddInfoRow(grid, 3, "文件大小", FormatFileSize(bytes), selectable: false);
-        AddInfoRow(
-            grid,
-            4,
-            $"第 {currentIndex + 1} 页尺寸",
-            $"{pageInfo.WidthPoints:F0} × {pageInfo.HeightPoints:F0} pt ({widthMm:F1} × {heightMm:F1} mm)",
-            selectable: false);
-        AddInfoRow(
-            grid,
-            5,
-            "目录书签",
-            _outlineNodeCount > 0 ? $"{_outlineNodeCount} 项" : "无内置目录",
-            selectable: false);
-
-        var dialog = new ContentDialog
+        string? sizeLabel = null;
+        string? localModLabel = null;
+        try
         {
-            Title = "文档信息 — 检查器",
-            Content = grid,
-            CloseButtonText = "关闭",
-            DefaultButton = ContentDialogButton.Close
-        };
-        await ShowExclusiveDialogAsync(dialog);
-
-        static void AddInfoRow(Grid target, int row, string label, string value, bool selectable)
-        {
-            target.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var labelBlock = new TextBlock
+            var info = new FileInfo(filePath);
+            if (info.Exists)
             {
-                Text = label,
-                FontSize = 12,
-                Foreground = (Brush)Application.Current.Resources["ReaderCaptionBrush"]
-            };
-            var valueBlock = new TextBlock
-            {
-                Text = value,
-                FontSize = 13,
-                TextWrapping = TextWrapping.Wrap,
-                IsTextSelectionEnabled = selectable
-            };
-            Grid.SetRow(labelBlock, row);
-            Grid.SetColumn(labelBlock, 0);
-            Grid.SetRow(valueBlock, row);
-            Grid.SetColumn(valueBlock, 1);
-            target.Children.Add(labelBlock);
-            target.Children.Add(valueBlock);
+                sizeLabel = FormatFileSize(info.Length);
+                localModLabel = info.LastWriteTime.ToString("yyyy年M月d日 HH:mm", CultureInfo.InvariantCulture);
+            }
         }
+        catch
+        {
+            // Ignore transient file metadata errors.
+        }
+
+        // Tab 0: 常规
+        InspectorFileNameText.Text = Path.GetFileName(filePath);
+        InspectorDocSubtitleText.Text = string.IsNullOrEmpty(sizeLabel)
+            ? $"PDF 文稿 · {_document.PageCount} 页"
+            : $"PDF 文稿 · {sizeLabel} · {_document.PageCount} 页";
+
+        SetOptionalInspectorRow(InspectorRowTitle, InspectorValTitle, meta.Title);
+        SetOptionalInspectorRow(InspectorRowAuthor, InspectorValAuthor, meta.Author);
+        SetOptionalInspectorRow(InspectorRowSubject, InspectorValSubject, meta.Subject);
+        SetOptionalInspectorRow(InspectorRowKeywords, InspectorValKeywords, meta.Keywords);
+        InspectorValPdfVersion.Text = $"PDF {meta.VersionNumberLabel}";
+        InspectorValPageCount.Text = $"{_document.PageCount} 页";
+        InspectorValOutline.Text = _outlineNodeCount > 0 ? $"{_outlineNodeCount} 项" : "无";
+        RefreshInspectorAnnotationsSummary();
+        SetOptionalInspectorRow(InspectorRowCreated, InspectorValCreated, meta.FormattedCreationDate);
+        SetOptionalInspectorRow(InspectorRowModified, InspectorValModified, meta.FormattedModificationDate);
+
+        string? dir = Path.GetDirectoryName(filePath);
+        InspectorValDirectory.Text = string.IsNullOrWhiteSpace(dir) ? "未知" : dir;
+        SetOptionalInspectorRow(InspectorRowLocalMod, InspectorValLocalMod, localModLabel);
+        InspectorValCreator.Text = string.IsNullOrWhiteSpace(meta.Creator) ? "未提供" : meta.Creator.Trim();
+        InspectorValProducer.Text = string.IsNullOrWhiteSpace(meta.Producer) ? "未提供" : meta.Producer.Trim();
+        InspectorValFullPath.Text = filePath;
+
+        // Tab 1: 安全
+        InspectorSecurityStatusIcon.Glyph = meta.IsEncrypted ? "\uE72E" : "\uE785";
+        InspectorSecuritySummaryText.Text = meta.IsEncrypted
+            ? "此文档受密码或权限加密保护"
+            : "此文档未加密，无密码限制";
+        InspectorValEncrypted.Text = meta.IsEncrypted ? "已加密" : "未加密";
+        string cipher = !meta.IsEncrypted
+            ? "无"
+            : meta.SecurityRevision >= 5
+                ? "AES-256"
+                : meta.SecurityRevision == 4
+                    ? "128 位加密"
+                    : "标准加密";
+        InspectorValCipher.Text = cipher;
+
+        bool encrypted = meta.IsEncrypted;
+        uint p = meta.Permissions;
+        InspectorValPermPrint.Text = !encrypted || (p & (1u << 2)) != 0 ? "允许" : "不允许";
+        InspectorValPermCopy.Text = !encrypted || (p & (1u << 4)) != 0 ? "允许" : "不允许";
+        InspectorValPermAnnot.Text = !encrypted || (p & (1u << 5)) != 0 ? "允许" : "不允许";
+        InspectorValPermModify.Text = !encrypted || (p & (1u << 3)) != 0 ? "允许" : "不允许";
+        InspectorValPermFillForm.Text = !encrypted || (p & (1u << 8)) != 0 ? "允许" : "不允许";
+        InspectorValPermExtract.Text = !encrypted || (p & (1u << 9)) != 0 ? "允许" : "不允许";
+    }
+
+    private void RefreshInspectorLiveContextFields(bool force = false)
+    {
+        if (!_showInspector || _document is null || _document.PageCount <= 0)
+            return;
+
+        int currentIndex = Math.Clamp(_currentPage, 0, _document.PageCount - 1);
+        double effectivePct = Math.Round(GetCurrentEffectiveZoomScale() * 100.0);
+        string zoomLabel = _zoomMode switch
+        {
+            PageZoomMode.Fit => $"自动缩放 ({effectivePct:F0}%)",
+            PageZoomMode.FitPage => $"整页 ({effectivePct:F0}%)",
+            PageZoomMode.FitWidth => $"页宽 ({effectivePct:F0}%)",
+            PageZoomMode.ActualSize => "100%",
+            _ => $"{effectivePct:F0}%"
+        };
+
+        if (!force &&
+            currentIndex == _lastInspectorPage &&
+            _document.PageCount == _lastInspectorPageCount &&
+            string.Equals(zoomLabel, _lastInspectorZoomLabel, StringComparison.Ordinal) &&
+            _outlineNodeCount == _lastInspectorOutlineCount &&
+            _allAnnotations.Count == _lastInspectorAnnotCount &&
+            _hasUnsavedAnnotations == _lastInspectorUnsaved)
+        {
+            return;
+        }
+
+        bool annotDirty = force ||
+            _allAnnotations.Count != _lastInspectorAnnotCount ||
+            _hasUnsavedAnnotations != _lastInspectorUnsaved;
+
+        _lastInspectorPage = currentIndex;
+        _lastInspectorPageCount = _document.PageCount;
+        _lastInspectorZoomLabel = zoomLabel;
+        _lastInspectorOutlineCount = _outlineNodeCount;
+        _lastInspectorAnnotCount = _allAnnotations.Count;
+        _lastInspectorUnsaved = _hasUnsavedAnnotations;
+
+        PdfPageInfo pageInfo = _document.Pages[currentIndex];
+        double wMm = pageInfo.WidthPoints * 25.4 / 72.0;
+        double hMm = pageInfo.HeightPoints * 25.4 / 72.0;
+        double wCm = wMm / 10.0;
+        double hCm = hMm / 10.0;
+        double wIn = pageInfo.WidthPoints / 72.0;
+        double hIn = pageInfo.HeightPoints / 72.0;
+        (string presetName, string orientationLabel) = PdfPaperSizeClassifier.ClassifyPresetAndOrientation(
+            pageInfo.WidthPoints, pageInfo.HeightPoints);
+
+        // Tab 0 live fields
+        InspectorValPageSize.Text = $"{wCm:F2} × {hCm:F2} 厘米 ({presetName})";
+        InspectorValOutline.Text = _outlineNodeCount > 0 ? $"{_outlineNodeCount} 项" : "无";
+
+        // Tab 2 live page units & zoom
+        InspectorValUnitPage.Text = $"{currentIndex + 1} / {_document.PageCount}";
+        InspectorValUnitPreset.Text = presetName;
+        InspectorValUnitOrientation.Text = orientationLabel;
+        InspectorValUnitZoom.Text = zoomLabel;
+        InspectorValUnitCm.Text = $"{wCm:F2} × {hCm:F2} 厘米";
+        InspectorValUnitMm.Text = $"{wMm:F1} × {hMm:F1} 毫米";
+        InspectorValUnitInch.Text = $"{wIn:F2} × {hIn:F2} 英寸";
+        InspectorValUnitPt.Text = $"{pageInfo.WidthPoints:F0} × {pageInfo.HeightPoints:F0} pt";
+
+        if (annotDirty)
+            RefreshInspectorAnnotationsSummary();
+    }
+
+    private void RefreshInspectorAnnotationsSummary()
+    {
+        int total = _allAnnotations.Count;
+        int notes = 0;
+        int markup = 0;
+        for (int i = 0; i < total; i++)
+        {
+            if (_allAnnotations[i].IsStickyNote) notes++;
+            else if (_allAnnotations[i].IsTextMarkup) markup++;
+        }
+
+        string summary;
+        if (total == 0)
+        {
+            summary = _hasUnsavedAnnotations ? "无 · 未保存" : "无";
+        }
+        else if (markup > 0 && notes > 0)
+        {
+            summary = $"{total} 条（{markup} 处标记 · {notes} 条笔记）";
+        }
+        else if (markup > 0)
+        {
+            summary = $"{total} 条（{markup} 处标记）";
+        }
+        else if (notes > 0)
+        {
+            summary = $"{total} 条（{notes} 条笔记）";
+        }
+        else
+        {
+            summary = $"{total} 条";
+        }
+
+        if (total > 0 && _hasUnsavedAnnotations)
+            summary += " · 未保存";
+
+        InspectorValAnnotations.Text = summary;
+        InspectorOpenAnnotationsPaneLink.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async Task ShowShortcutsDialogAsync()
     {
-        var panel = new StackPanel { Width = 420, Spacing = 10 };
-        AddSection(panel, "文件与标签页", new (string, string)[]
+        bool isApple = _menuBarStandard == MenuBarStandard.Apple;
+        var panel = new StackPanel { Width = 420, Spacing = 12 };
+        AddSection(panel, "文件、窗口与标签页", new (string, string)[]
         {
+            ("Ctrl + N", "新建窗口"),
             ("Ctrl + T", "新建标签页"),
             ("Ctrl + O", "打开 PDF（可多选）"),
-            ("Ctrl + S / Ctrl+Shift+S", "保存 / 另存为 PDF"),
-            ("Ctrl + W / Ctrl + F4", "关闭当前标签页 / 文档"),
-            ("Ctrl + I", "显示检查器（文档信息）"),
-            ("Ctrl + Tab / Shift+Tab", "切换标签页"),
-            ("Alt + F4", "退出应用")
+            ("Ctrl + S / Ctrl + Shift + S", isApple ? "存储 / 存储为 PDF" : "保存 / 另存为 PDF"),
+            ("Ctrl + W / Ctrl + F4", "关闭当前标签页"),
+            ("Ctrl + Shift + W", "关闭当前窗口"),
+            ("Ctrl + I", isApple ? "显示或隐藏检查器" : "显示或隐藏详细信息窗格"),
+            ("Ctrl + Tab / Ctrl + Shift + Tab", "切换标签页")
         });
-        AddSection(panel, "批注与备注", new (string, string)[]
+        AddSection(panel, "编辑与查找", new (string, string)[]
         {
-            ("Ctrl + Z / Ctrl + Y", "撤销 / 重做上一步批注"),
-            ("Ctrl + Shift + H", "高亮选中文本 / 划词高亮"),
-            ("Ctrl + Shift + U", "下划线选中文本 / 划词下划线"),
-            ("Ctrl + Shift + K", "删除线选中文本 / 划词删除线"),
-            ("Ctrl + Alt + N", "高亮并添加笔记"),
-            ("Ctrl + Shift + N", "点击页面放置便签批注"),
-            ("Ctrl + Alt + A", "显示或隐藏页面批注"),
-            ("Ctrl + Alt + 4", "打开或隐藏批注列表侧边栏")
-        });
-        AddSection(panel, "编辑与搜索", new (string, string)[]
-        {
-            ("Ctrl + Z / Ctrl+Shift+Z", "撤销 / 重做批注操作"),
+            (isApple ? "Ctrl + Z / Ctrl + Shift + Z" : "Ctrl + Z / Ctrl + Y", "撤销 / 重做批注"),
             ("Ctrl + C", "复制选中文本"),
             ("Ctrl + A", "全选当前页文本"),
-            ("Ctrl + F", "打开侧边栏搜索（文字矢量型 PDF）"),
+            ("Ctrl + F", isApple ? "在边栏中查找文本" : "在导航窗格中搜索文本"),
             ("Ctrl + E", "使用所选内容查找"),
-            ("F3 / Shift + F3 (Ctrl+G)", "查找下一个 / 上一个匹配"),
-            ("Esc", "退出搜索 / 退出标注 / 取消选择 / 退出全屏")
+            (isApple ? "F3 / Shift + F3 (Ctrl + G)" : "F3 / Shift + F3", "查找下一个 / 上一个匹配"),
+            ("Esc", "退出标注 / 取消选择 / 清空搜索 / 退出全屏")
         });
-        AddSection(panel, "显示与外观", new (string, string)[]
+        AddSection(panel, "批注与笔记", new (string, string)[]
+        {
+            ("Ctrl + Shift + H", "高亮选中文本"),
+            ("Ctrl + Shift + U", "为选中文本添加下划线"),
+            ("Ctrl + Shift + K", "为选中文本添加删除线"),
+            ("Ctrl + Alt + N", isApple ? "高亮并添加笔记" : "高亮并编辑笔记"),
+            ("Ctrl + Shift + N", "点击页面放置便签批注"),
+            ("Ctrl + Alt + A", "显示或隐藏页面批注")
+        });
+        AddSection(panel, isApple ? "显示与外观" : "查看与外观", new (string, string)[]
         {
             ("Ctrl + 1 / 2 / 3 / 4", "连续 / 单页 / 双页对开 / 双列"),
-            ("Ctrl + Alt + 1 / 2 / 3 / 4", "显示侧栏 / 缩略图 / 目录 / 批注"),
+            ("Ctrl + Alt + 1", isApple ? "显示或隐藏边栏" : "显示或隐藏导航窗格"),
+            ("Ctrl + Alt + 2 / 3 / 4", isApple ? "切换缩略图 / 内容目录 / 高亮与笔记" : "导航窗格：缩略图 / 目录 / 批注"),
             ("Ctrl + Alt + T", "循环切换软件主题"),
             ("Ctrl + Alt + I", "切换纸面护眼反色"),
-            ("Ctrl + Alt + F / F11", "全屏显示（标签栏常驻）")
+            (isApple ? "Ctrl + Alt + F / F11" : "F11", "全屏显示（标签栏常驻）")
         });
-        AddSection(panel, "前往与导航", new (string, string)[]
-        {
-            ("Alt + ↑ / ↓", "上一页 / 下一页"),
-            ("Space / Shift + Space", "向下一屏 / 向上一屏"),
-            ("Ctrl + ↑ / ↓", "首页 / 末页 (Home / End)"),
-            ("Alt + ← / → (Ctrl + [ / ])", "跳转历史后退 / 前进"),
-            ("Ctrl + Alt + G / Ctrl + G", "跳转到页码")
-        });
+        AddSection(panel, isApple ? "前往与导航" : "页面导航", isApple
+            ? new (string, string)[]
+            {
+                ("Alt + ↑ / ↓", "上一页 / 下一页"),
+                ("Space / Shift + Space", "向下一屏 / 向上一屏"),
+                ("Ctrl + ↑ / ↓", "首页 / 末页"),
+                ("Ctrl + [ / ]", "跳转历史后退 / 前进"),
+                ("Ctrl + Alt + G", "前往页码…")
+            }
+            : new (string, string)[]
+            {
+                ("PageUp / PageDown", "上一屏 / 下一屏"),
+                ("Space / Shift + Space", "向下一屏 / 向上一屏"),
+                ("Home / End", "第一页 / 最后一页"),
+                ("Alt + ← / →", "后退 / 前进"),
+                ("Ctrl + G", "转到页码")
+            });
         AddSection(panel, "缩放显示", new (string, string)[]
         {
             ("Ctrl + = / -", "放大 / 缩小"),
@@ -1276,21 +1952,22 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
         var dialog = new ContentDialog
         {
-            Title = "键盘快捷键（对齐 macOS 预览）",
+            Title = _menuBarStandard == MenuBarStandard.Apple
+                ? "键盘快捷键（对齐 macOS 预览）"
+                : "键盘快捷键",
             Content = scroller,
             CloseButtonText = "关闭",
             DefaultButton = ContentDialogButton.Close
         };
         await ShowExclusiveDialogAsync(dialog);
 
-        static void AddSection(StackPanel root, string heading, (string Key, string Desc)[] rows)
+        void AddSection(StackPanel root, string heading, (string Key, string Desc)[] rows)
         {
             root.Children.Add(new TextBlock
             {
                 Text = heading,
-                FontSize = 12,
+                Style = (Style)Resources["InspectorKeyTextStyle"],
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                Foreground = (Brush)Application.Current.Resources["ReaderCaptionBrush"],
                 Margin = new Thickness(0, 4, 0, 0)
             });
 
@@ -1298,19 +1975,20 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(175) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
+            Style captionStyle = (Style)Application.Current.Resources["CaptionTextBlockStyle"];
             for (int i = 0; i < rows.Length; i++)
             {
                 grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 var keyBlock = new TextBlock
                 {
                     Text = rows[i].Key,
-                    FontSize = 12,
+                    Style = captionStyle,
                     FontFamily = new FontFamily("Consolas")
                 };
                 var descBlock = new TextBlock
                 {
                     Text = rows[i].Desc,
-                    FontSize = 12
+                    Style = captionStyle
                 };
                 Grid.SetRow(keyBlock, i);
                 Grid.SetColumn(keyBlock, 0);
@@ -1329,19 +2007,17 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         var titleStack = new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
-            Spacing = 2
+            Spacing = 4
         };
         titleStack.Children.Add(new TextBlock
         {
             Text = "Luma PDF",
-            FontSize = 16,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"]
         });
         titleStack.Children.Add(new TextBlock
         {
-            Text = "版本 1.1.0（WinUI 3 + PDFium）",
-            FontSize = 12,
-            Foreground = (Brush)Application.Current.Resources["ReaderCaptionBrush"]
+            Text = "版本 1.2.0（WinUI 3 + PDFium）",
+            Style = (Style)Resources["InspectorKeyTextStyle"]
         });
 
         var headerPanel = new StackPanel
@@ -1362,12 +2038,12 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         }
         headerPanel.Children.Add(titleStack);
 
-        var stack = new StackPanel { Spacing = 10, Width = 370 };
+        var stack = new StackPanel { Spacing = 12, Width = 370 };
         stack.Children.Add(headerPanel);
         stack.Children.Add(new TextBlock
         {
             Text = "面向论文与课件阅读的 Windows 11 原生多标签 PDF 阅读器：支持渐进式切片渲染、自动目录识别、文字矢量全文检索、批注编辑与保存、屏幕中心锚定与触摸板双指捏合缩放，以及跟随系统主题与护眼反色联动。",
-            FontSize = 13,
+            Style = (Style)Application.Current.Resources["BodyTextBlockStyle"],
             TextWrapping = TextWrapping.Wrap
         });
 
@@ -1479,7 +2155,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
                 ViewMode = PickerViewMode.List
             };
             picker.FileTypeFilter.Add(".pdf");
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindow!));
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(OwnerWindow!));
             IReadOnlyList<Windows.Storage.StorageFile> files = await picker.PickMultipleFilesAsync();
             if (files is null || files.Count == 0) return;
 
@@ -1567,6 +2243,12 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             SyncSidebarSelectionToCurrentPage(scrollIntoView: true);
             SyncScrollerOpticalZoomLimits();
             SetBusy(false);
+            PlayEntranceMicroAnimation(
+                IsContinuousActive ? ContinuousScroller : PagedHost,
+                0f,
+                8f,
+                startOpacity: 0.25,
+                durationMs: 185);
             EnsureReaderFocus();
             return true;
         }
@@ -1692,6 +2374,8 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         UpdateZoomChrome();
         UpdateEditAndSearchMenuChrome();
         UpdateAnnotationMenuChrome();
+        RefreshInspectorStaticDocumentFields();
+        RefreshInspectorLiveContextFields(force: true);
         _ = LoadAllAnnotationsAsync();
     }
 
@@ -1825,12 +2509,20 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         OutlineTree.RootNodes.Clear();
         UpdatePageChrome();
         UpdateSidebarChrome();
+        RefreshInspectorStaticDocumentFields();
     }
 
     private void SetBusy(bool busy, string text = "正在打开文档…")
     {
-        BusyText.Text = text;
-        BusyOverlay.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        if (busy)
+            BusyText.Text = text;
+        BusyProgressRing.IsActive = busy;
+        BusyOverlay.IsHitTestVisible = busy;
+        if (!AreAnimationsEnabled)
+            BusyOverlay.OpacityTransition = null;
+        else if (BusyOverlay.OpacityTransition is null)
+            BusyOverlay.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(160) };
+        BusyOverlay.Opacity = busy ? 1.0 : 0.0;
     }
 
     private void ShowError(string title, string message)
@@ -1922,15 +2614,54 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         bool isAnnots = _sidebarTab == SidebarTab.Annotations;
         bool isSearch = _sidebarTab == SidebarTab.Search;
 
-        SplitMenuOutline.IsChecked = _showSidebar && isOutline;
-        SplitMenuThumbnails.IsChecked = _showSidebar && isThumb;
-        SplitMenuAnnotations.IsChecked = _showSidebar && isAnnots;
+        MsMenuViewSidebar.IsChecked = _showSidebar;
+        MsMenuViewOutline.IsChecked = _showSidebar && isOutline;
+        MsMenuViewThumbnails.IsChecked = _showSidebar && isThumb;
+        MsMenuViewAnnotationsSidebar.IsChecked = _showSidebar && isAnnots;
+        MsMenuViewSearchSidebar.IsChecked = _showSidebar && isSearch;
 
-        MenuViewShowSidebar.IsChecked = _showSidebar;
-        MenuViewOutline.IsChecked = _showSidebar && isOutline;
-        MenuViewThumbnails.IsChecked = _showSidebar && isThumb;
-        MenuViewAnnotationsSidebar.IsChecked = _showSidebar && isAnnots;
-        MenuAnnotShowList.IsChecked = _showSidebar && isAnnots;
+        AppleMenuViewToggleSidebar.Text = _showSidebar ? "隐藏边栏" : "显示边栏";
+        AppleMenuViewOutline.IsChecked = _showSidebar && isOutline;
+        AppleMenuViewThumbnails.IsChecked = _showSidebar && isThumb;
+        AppleMenuViewAnnotationsSidebar.IsChecked = _showSidebar && isAnnots;
+
+        bool isApple = _menuBarStandard == MenuBarStandard.Apple;
+        string navTitle = isApple ? "边栏" : "导航";
+        string navPaneName = isApple ? "边栏" : "导航窗格";
+        TopNavigationButton.IsChecked = _showSidebar;
+        ToolTipService.SetToolTip(TopNavigationButton, $"{navPaneName} (Ctrl+Alt+1)");
+        AutomationProperties.SetName(TopNavigationButton, navPaneName);
+        if (SidebarHeaderTitleText is not null)
+            SidebarHeaderTitleText.Text = navTitle;
+        if (SidebarCloseButton is not null)
+        {
+            AutomationProperties.SetName(SidebarCloseButton, $"关闭{navPaneName}");
+            ToolTipService.SetToolTip(SidebarCloseButton, $"关闭{navPaneName} (Ctrl+Alt+1)");
+        }
+
+        if (SidebarSelectorBar is not null)
+        {
+            SelectorBarItem targetItem = _sidebarTab switch
+            {
+                SidebarTab.Thumbnails => SidebarTabThumbnailsItem,
+                SidebarTab.Annotations => SidebarTabAnnotationsItem,
+                SidebarTab.Search => SidebarTabSearchItem,
+                _ => SidebarTabOutlineItem
+            };
+            if (!ReferenceEquals(SidebarSelectorBar.SelectedItem, targetItem))
+            {
+                _suppressSidebarSelectorSync = true;
+                try
+                {
+                    SidebarSelectorBar.SelectedItem = targetItem;
+                }
+                finally
+                {
+                    _suppressSidebarSelectorSync = false;
+                }
+            }
+        }
+
         OutlinePanel.Visibility = isOutline ? Visibility.Visible : Visibility.Collapsed;
         ThumbnailPanel.Visibility = isThumb ? Visibility.Visible : Visibility.Collapsed;
         AnnotationsPanel.Visibility = isAnnots ? Visibility.Visible : Visibility.Collapsed;
@@ -1938,9 +2669,15 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         UpdateSplitViewAndStageChrome();
         UpdateEditAndSearchMenuChrome();
 
-        if (_document is null || isSearch)
+        if (_document is null)
         {
             OutlineCountText.Text = string.Empty;
+        }
+        else if (isSearch)
+        {
+            OutlineCountText.Text = _searchMatches.Count > 0
+                ? $"{FormatSearchMatchTotal(_searchMatches.Count)} 处"
+                : string.Empty;
         }
         else if (isOutline)
         {
@@ -1966,27 +2703,27 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
     private void SetSidebarTab(SidebarTab tab, bool fromUser)
     {
-        bool leavingSearch = _sidebarTab == SidebarTab.Search && tab != SidebarTab.Search;
-        if (tab != SidebarTab.Search)
-        {
-            _lastContentSidebarTab = tab;
-        }
-
-        if (fromUser && tab != SidebarTab.Search)
-        {
+        SidebarTab previousTab = _sidebarTab;
+        if (fromUser)
             _userChoseSidebarTab = true;
-            _wasSidebarOpenBeforeSearch = true;
-        }
 
         _sidebarTab = tab;
-        if (leavingSearch)
-        {
-            _searchDebounceTimer?.Stop();
-            _searchEpoch++;
-            _isSearching = false;
-            ClearSearchResults();
-        }
         UpdateSidebarChrome();
+
+        if (_isInitialized &&
+            _showSidebar &&
+            previousTab != tab &&
+            Environment.TickCount64 - _lastSidebarOpenAnimTick > 120)
+        {
+            UIElement activePanel = tab switch
+            {
+                SidebarTab.Thumbnails => ThumbnailPanel,
+                SidebarTab.Annotations => AnnotationsPanel,
+                SidebarTab.Search => SearchResultsPanel,
+                _ => OutlinePanel
+            };
+            PlayEntranceMicroAnimation(activePanel, 0f, 8f, startOpacity: 0.18, durationMs: 165);
+        }
 
         if (_document is not null && _sidebarTab == SidebarTab.Thumbnails)
         {
@@ -2042,10 +2779,10 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             (int pxW, int pxH) = ComputeThumbnailPixels(w, h, _rasterScale);
             _thumbnails.Add(new PdfThumbnailVm(info.Index, w, h, pxW, pxH));
 
-            double itemHeight = h + 32;
+            double itemHeight = h + 28;
             _thumbTops.Add(y);
             _thumbBottoms.Add(y + itemHeight);
-            y += itemHeight + 10;
+            y += itemHeight + 8;
         }
 
         bool hasPages = _thumbnails.Count > 0;
@@ -2349,12 +3086,25 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
     private void UpdateModeButtons()
     {
-        MenuViewContinuous.IsChecked = _viewMode == ViewMode.Continuous;
-        MenuViewDoubleContinuous.IsChecked = _viewMode == ViewMode.DoubleContinuous;
-        MenuViewSingle.IsChecked = _viewMode == ViewMode.Single;
-        MenuViewDouble.IsChecked = _viewMode == ViewMode.Double;
-        MenuViewCoverAlone.IsEnabled = _viewMode is ViewMode.Double or ViewMode.DoubleContinuous;
-        MenuViewCoverAlone.IsChecked = _coverPageAlone;
+        bool isContinuous = _viewMode == ViewMode.Continuous;
+        bool isDoubleContinuous = _viewMode == ViewMode.DoubleContinuous;
+        bool isSingle = _viewMode == ViewMode.Single;
+        bool isDouble = _viewMode == ViewMode.Double;
+        bool canCoverAlone = _viewMode is ViewMode.Double or ViewMode.DoubleContinuous;
+
+        MsMenuViewContinuous.IsChecked = isContinuous;
+        MsMenuViewDoubleContinuous.IsChecked = isDoubleContinuous;
+        MsMenuViewSingle.IsChecked = isSingle;
+        MsMenuViewDouble.IsChecked = isDouble;
+        MsMenuViewCoverAlone.IsEnabled = canCoverAlone;
+        MsMenuViewCoverAlone.IsChecked = _coverPageAlone;
+
+        AppleMenuViewContinuous.IsChecked = isContinuous;
+        AppleMenuViewDoubleContinuous.IsChecked = isDoubleContinuous;
+        AppleMenuViewSingle.IsChecked = isSingle;
+        AppleMenuViewDouble.IsChecked = isDouble;
+        AppleMenuViewCoverAlone.IsEnabled = canCoverAlone;
+        AppleMenuViewCoverAlone.IsChecked = _coverPageAlone;
     }
 
     private static (int Left, int Right) GetSpreadPairForPage(int pageIndex, int count, bool coverPageAlone)
@@ -2448,6 +3198,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             UpdateZoomChrome();
             await RestoreAnchorAsync(anchor.page, anchor.ratio, animate: false);
             SyncScrollerOpticalZoomLimits();
+            PlayEntranceMicroAnimation(ContinuousScroller, 0f, 6f, startOpacity: 0.35, durationMs: 165);
         }
         else
         {
@@ -2461,6 +3212,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             ClearAllContinuousPageSources();
             await RenderPagedAsync(clearExistingSources: true, resetScroll: true);
             SyncScrollerOpticalZoomLimits();
+            PlayEntranceMicroAnimation(PagedHost, 0f, 6f, startOpacity: 0.35, durationMs: 165);
         }
     }
 
@@ -2536,6 +3288,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         if (_document is null) return;
 
         pageIndex = Math.Clamp(pageIndex, 0, _document.PageCount - 1);
+        int previousPage = _currentPage;
         if (IsContinuousActive)
         {
             _currentPage = pageIndex;
@@ -2545,6 +3298,11 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         {
             _currentPage = pageIndex;
             await RenderPagedAsync();
+            if (pageIndex != previousPage)
+            {
+                float dirOffset = pageIndex > previousPage ? 14f : -14f;
+                PlayEntranceMicroAnimation(SpreadHost, dirOffset, 0f, startOpacity: 0.58, durationMs: 150);
+            }
         }
         SyncSidebarSelectionToCurrentPage(scrollIntoView: true);
     }
@@ -2745,24 +3503,32 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         bool hasDoc = _document is not null;
         bool hasSelection = hasDoc && _selectedRanges.Count > 0;
         bool hasMatches = hasDoc && _searchMatches.Count > 0;
-        MenuEditCopy.IsEnabled = hasSelection;
-        MenuEditSelectAll.IsEnabled = hasDoc;
-        MenuEditClearSelection.IsEnabled = hasSelection;
-        MenuEditFind.IsEnabled = hasDoc;
-        MenuEditFindNext.IsEnabled = hasMatches;
-        MenuEditFindPrev.IsEnabled = hasMatches;
-        MenuEditUseSelectionForFind.IsEnabled = hasSelection;
-        MenuFileSave.IsEnabled = hasDoc;
-        MenuFileSaveAs.IsEnabled = hasDoc;
+
+        MsMenuEditCopy.IsEnabled = hasSelection;
+        MsMenuEditSelectAll.IsEnabled = hasDoc;
+        MsMenuEditClearSelection.IsEnabled = hasSelection;
+        MsMenuEditFind.IsEnabled = hasDoc;
+        MsMenuEditFindNext.IsEnabled = hasMatches;
+        MsMenuEditFindPrev.IsEnabled = hasMatches;
+        MsMenuEditUseSelectionForFind.IsEnabled = hasSelection;
+        MsMenuFileSave.IsEnabled = hasDoc;
+        MsMenuFileSaveAs.IsEnabled = hasDoc;
+
+        AppleMenuEditCopy.IsEnabled = hasSelection;
+        AppleMenuEditSelectAll.IsEnabled = hasDoc;
+        AppleMenuEditClearSelection.IsEnabled = hasSelection;
+        AppleMenuEditFind.IsEnabled = hasDoc;
+        AppleMenuEditFindNext.IsEnabled = hasMatches;
+        AppleMenuEditFindPrev.IsEnabled = hasMatches;
+        AppleMenuEditUseSelectionForFind.IsEnabled = hasSelection;
+        AppleMenuFileSave.IsEnabled = hasDoc;
+        AppleMenuFileSaveAs.IsEnabled = hasDoc;
 
         SidebarSearchBox.IsEnabled = hasDoc;
         SidebarMatchCaseToggle.IsEnabled = hasDoc;
         SidebarWholeWordToggle.IsEnabled = hasDoc;
         SidebarSearchPrevButton.IsEnabled = hasMatches;
         SidebarSearchNextButton.IsEnabled = hasMatches;
-        SidebarSearchClearButton.Visibility = hasDoc && !string.IsNullOrEmpty(_searchQueryText)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
 
         UpdateAnnotationMenuChrome();
     }
@@ -2774,20 +3540,38 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             SyncPagerControlEmptyState();
             PagedPrevButton.IsEnabled = false;
             PagedNextButton.IsEnabled = false;
+            PagedPrevButton.Opacity = 0.32;
+            PagedNextButton.Opacity = 0.32;
+            PagedPrevButton.Scale = Vector3.One;
+            PagedNextButton.Scale = Vector3.One;
 
-            MenuFileCloseDocument.IsEnabled = false;
-            MenuFileRevealInExplorer.IsEnabled = false;
-            MenuFileDocInfo.IsEnabled = false;
+            MsMenuFileCloseDocument.IsEnabled = false;
+            MsMenuFileRevealInExplorer.IsEnabled = false;
+            MsMenuFileDocInfo.IsEnabled = false;
 
-            MenuGoPrevPage.IsEnabled = false;
-            MenuGoNextPage.IsEnabled = false;
-            MenuGoPageUp.IsEnabled = false;
-            MenuGoPageDown.IsEnabled = false;
-            MenuGoFirstPage.IsEnabled = false;
-            MenuGoLastPage.IsEnabled = false;
-            MenuGoBack.IsEnabled = false;
-            MenuGoForward.IsEnabled = false;
-            MenuGoToPage.IsEnabled = false;
+            MsMenuGoPrevPage.IsEnabled = false;
+            MsMenuGoNextPage.IsEnabled = false;
+            MsMenuGoPageUp.IsEnabled = false;
+            MsMenuGoPageDown.IsEnabled = false;
+            MsMenuGoFirstPage.IsEnabled = false;
+            MsMenuGoLastPage.IsEnabled = false;
+            MsMenuGoBack.IsEnabled = false;
+            MsMenuGoForward.IsEnabled = false;
+            MsMenuGoToPage.IsEnabled = false;
+
+            AppleMenuFileCloseDocument.IsEnabled = false;
+            AppleMenuFileRevealInExplorer.IsEnabled = false;
+            AppleMenuToolsInspector.IsEnabled = false;
+
+            AppleMenuGoPrevPage.IsEnabled = false;
+            AppleMenuGoNextPage.IsEnabled = false;
+            AppleMenuGoPageUp.IsEnabled = false;
+            AppleMenuGoPageDown.IsEnabled = false;
+            AppleMenuGoFirstPage.IsEnabled = false;
+            AppleMenuGoLastPage.IsEnabled = false;
+            AppleMenuGoBack.IsEnabled = false;
+            AppleMenuGoForward.IsEnabled = false;
+            AppleMenuGoToPageDialog.IsEnabled = false;
             UpdateEditAndSearchMenuChrome();
             return;
         }
@@ -2800,55 +3584,46 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         bool canNext = _viewMode == ViewMode.Continuous ? _currentPage < count - 1 : CanStepPaged(1);
         PagedPrevButton.IsEnabled = canPrevious;
         PagedNextButton.IsEnabled = canNext;
+        PagedPrevButton.Opacity = canPrevious ? 1.0 : 0.32;
+        PagedNextButton.Opacity = canNext ? 1.0 : 0.32;
+        if (!canPrevious) PagedPrevButton.Scale = Vector3.One;
+        if (!canNext) PagedNextButton.Scale = Vector3.One;
 
-        MenuFileCloseDocument.IsEnabled = true;
-        MenuFileRevealInExplorer.IsEnabled = true;
-        MenuFileDocInfo.IsEnabled = true;
+        MsMenuFileCloseDocument.IsEnabled = true;
+        MsMenuFileRevealInExplorer.IsEnabled = true;
+        MsMenuFileDocInfo.IsEnabled = true;
 
-        MenuGoPrevPage.IsEnabled = canPrevious;
-        MenuGoNextPage.IsEnabled = canNext;
-        MenuGoPageUp.IsEnabled = true;
-        MenuGoPageDown.IsEnabled = true;
-        MenuGoFirstPage.IsEnabled = _currentPage > 0;
-        MenuGoLastPage.IsEnabled = _currentPage < count - 1;
-        MenuGoBack.IsEnabled = _backStack.Count > 0;
-        MenuGoForward.IsEnabled = _forwardStack.Count > 0;
-        MenuGoToPage.IsEnabled = true;
+        MsMenuGoPrevPage.IsEnabled = canPrevious;
+        MsMenuGoNextPage.IsEnabled = canNext;
+        MsMenuGoPageUp.IsEnabled = true;
+        MsMenuGoPageDown.IsEnabled = true;
+        MsMenuGoFirstPage.IsEnabled = _currentPage > 0;
+        MsMenuGoLastPage.IsEnabled = _currentPage < count - 1;
+        MsMenuGoBack.IsEnabled = _backStack.Count > 0;
+        MsMenuGoForward.IsEnabled = _forwardStack.Count > 0;
+        MsMenuGoToPage.IsEnabled = true;
+
+        AppleMenuFileCloseDocument.IsEnabled = true;
+        AppleMenuFileRevealInExplorer.IsEnabled = true;
+        AppleMenuToolsInspector.IsEnabled = true;
+
+        AppleMenuGoPrevPage.IsEnabled = canPrevious;
+        AppleMenuGoNextPage.IsEnabled = canNext;
+        AppleMenuGoPageUp.IsEnabled = true;
+        AppleMenuGoPageDown.IsEnabled = true;
+        AppleMenuGoFirstPage.IsEnabled = _currentPage > 0;
+        AppleMenuGoLastPage.IsEnabled = _currentPage < count - 1;
+        AppleMenuGoBack.IsEnabled = _backStack.Count > 0;
+        AppleMenuGoForward.IsEnabled = _forwardStack.Count > 0;
+        AppleMenuGoToPageDialog.IsEnabled = true;
         UpdateEditAndSearchMenuChrome();
+        RefreshInspectorLiveContextFields();
     }
 
-    private void ToggleSidebar()
-    {
-        if (_showSidebar)
-        {
-            if (_sidebarTab == SidebarTab.Search)
-                CloseSidebarSearch(forceClosePane: true);
-            else
-                SetSidebarVisible(false);
-        }
-        else
-        {
-            if (_sidebarTab == SidebarTab.Search)
-                _sidebarTab = _lastContentSidebarTab == SidebarTab.Search ? SidebarTab.Outline : _lastContentSidebarTab;
-            SetSidebarVisible(true);
-        }
-    }
+    private void ToggleSidebar() => SetSidebarVisible(!_showSidebar);
 
     private void SetSidebarVisible(bool visible)
     {
-        if (!visible && _sidebarTab == SidebarTab.Search)
-        {
-            _sidebarTab = _lastContentSidebarTab == SidebarTab.Search ? SidebarTab.Outline : _lastContentSidebarTab;
-            _searchDebounceTimer?.Stop();
-            _searchEpoch++;
-            _isSearching = false;
-            ClearSearchResults();
-        }
-        else if (visible && _sidebarTab == SidebarTab.Search)
-        {
-            // Keep Search view when explicitly opening via OpenSidebarSearch()
-        }
-
         if (_showSidebar == visible)
         {
             UpdateSidebarChrome();
@@ -2857,13 +3632,33 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
         _showSidebar = visible;
         UpdateSidebarChrome();
+        if (visible && _isInitialized && !_isDraggingSidebarResizer)
+        {
+            _lastSidebarOpenAnimTick = Environment.TickCount64;
+            PlayEntranceMicroAnimation(SidebarContentHost, -12f, 0f, startOpacity: 0.25, durationMs: 185);
+        }
         if (_document is not null)
         {
             RestartResizeTimer();
-            if (visible && _sidebarTab == SidebarTab.Thumbnails)
+            if (visible)
             {
-                RefreshThumbnailWindow();
-                SyncSidebarSelectionToCurrentPage(scrollIntoView: true);
+                if (_sidebarTab == SidebarTab.Thumbnails)
+                {
+                    RefreshThumbnailWindow();
+                    SyncSidebarSelectionToCurrentPage(scrollIntoView: true);
+                }
+                else if (_sidebarTab == SidebarTab.Outline)
+                {
+                    SyncSidebarSelectionToCurrentPage(scrollIntoView: false);
+                }
+                else if (_sidebarTab == SidebarTab.Annotations)
+                {
+                    UpdateAnnotationsSidebarListUi();
+                }
+                else if (_sidebarTab == SidebarTab.Search)
+                {
+                    UpdateSearchSidebarEmptyState();
+                }
             }
         }
     }
@@ -2906,10 +3701,21 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             _suppressSplitViewPaneClosed = false;
         }
 
+        bool useInspectorOverlay = hostWidth > 0 && hostWidth < InspectorOverlayBreakpointWidth;
+        _isInspectorOverlayMode = useInspectorOverlay;
+        InspectorPane.Visibility = _showInspector ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetColumn(InspectorPane, useInspectorOverlay ? 0 : 1);
+        InspectorPane.HorizontalAlignment = useInspectorOverlay ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        InspectorOverlayBackdrop.Visibility = _showInspector && useInspectorOverlay ? Visibility.Visible : Visibility.Collapsed;
+
         bool insetSidebar = _showSidebar && !useOverlay;
-        Thickness desiredBorder = insetSidebar ? new Thickness(1, 1, 0, 0) : new Thickness(0, 1, 0, 0);
-        if (StageFrame.CornerRadius != default)
-            StageFrame.CornerRadius = default;
+        bool insetInspector = _showInspector && !useInspectorOverlay;
+        Thickness desiredBorder = new(insetSidebar ? 1 : 0, 1, insetInspector ? 1 : 0, 0);
+        CornerRadius desiredCorner = new(insetSidebar ? 8 : 0, insetInspector ? 8 : 0, 0, 0);
+        if (StageFrame.CornerRadius != desiredCorner)
+            StageFrame.CornerRadius = desiredCorner;
+        if (Stage.CornerRadius != desiredCorner)
+            Stage.CornerRadius = desiredCorner;
         if (StageFrame.BorderThickness != desiredBorder)
             StageFrame.BorderThickness = desiredBorder;
     }
@@ -2926,14 +3732,6 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             return;
         if (_showSidebar)
         {
-            if (_sidebarTab == SidebarTab.Search)
-            {
-                _sidebarTab = _lastContentSidebarTab == SidebarTab.Search ? SidebarTab.Outline : _lastContentSidebarTab;
-                _searchDebounceTimer?.Stop();
-                _searchEpoch++;
-                _isSearching = false;
-                ClearSearchResults();
-            }
             _showSidebar = false;
             UpdateSidebarChrome();
             if (_document is not null)
@@ -2944,13 +3742,20 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private void SidebarResizer_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
         if (!_isDraggingSidebarResizer)
-            SidebarResizerIndicator.Opacity = 0.45;
+        {
+            SidebarResizerIndicator.Opacity = 0.5;
+            if (AreAnimationsEnabled)
+                SidebarResizerIndicator.Scale = new Vector3(1.25f, 1f, 1f);
+        }
     }
 
     private void SidebarResizer_PointerExited(object sender, PointerRoutedEventArgs e)
     {
         if (!_isDraggingSidebarResizer)
+        {
             SidebarResizerIndicator.Opacity = 0.0;
+            SidebarResizerIndicator.Scale = Vector3.One;
+        }
     }
 
     private void SidebarResizer_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
@@ -2976,6 +3781,8 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         _sidebarResizerPointerId = e.Pointer.PointerId;
         SidebarResizer.CapturePointer(e.Pointer);
         SidebarResizerIndicator.Opacity = 0.95;
+        if (AreAnimationsEnabled)
+            SidebarResizerIndicator.Scale = new Vector3(1.65f, 1f, 1f);
         e.Handled = true;
     }
 
@@ -3037,8 +3844,138 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         _isDraggingSidebarResizer = false;
         _sidebarSnapCollapsedDuringDrag = false;
         SidebarResizerIndicator.Opacity = 0.0;
+        SidebarResizerIndicator.Scale = Vector3.One;
         if (_document is not null)
             RestartResizeTimer();
+    }
+
+    // ---------------------------------------------------------------------
+    // Fluent Motion & tactile micro-interaction helpers
+    // ---------------------------------------------------------------------
+
+    private bool AreAnimationsEnabled => !_isDisposed && IsLoaded && !_options.Benchmark && _uiSettings.AnimationsEnabled;
+
+    private void WireInteractiveMotionHandlers()
+    {
+        WireToolbarIconPressMotion(TopNavigationButton, TopNavigationIcon);
+        WireToolbarIconPressMotion(TopInspectorButton, TopInspectorIcon);
+        WireFloatingPagerPressMotion(PagedPrevButton);
+        WireFloatingPagerPressMotion(PagedNextButton);
+    }
+
+    private void WireToolbarIconPressMotion(UIElement hostControl, UIElement iconVisual)
+    {
+        PointerEventHandler pressed = (_, _) =>
+        {
+            if (AreAnimationsEnabled)
+                iconVisual.Scale = new Vector3(0.86f, 0.86f, 1f);
+        };
+        PointerEventHandler released = (_, _) => iconVisual.Scale = Vector3.One;
+
+        hostControl.AddHandler(UIElement.PointerPressedEvent, pressed, handledEventsToo: true);
+        hostControl.AddHandler(UIElement.PointerReleasedEvent, released, handledEventsToo: true);
+        hostControl.AddHandler(UIElement.PointerCaptureLostEvent, released, handledEventsToo: true);
+        hostControl.AddHandler(UIElement.PointerCanceledEvent, released, handledEventsToo: true);
+        hostControl.PointerExited += (_, _) => iconVisual.Scale = Vector3.One;
+    }
+
+    private void WireFloatingPagerPressMotion(Button button)
+    {
+        PointerEventHandler pressed = (_, _) =>
+        {
+            if (AreAnimationsEnabled && button.IsEnabled)
+                button.Scale = new Vector3(0.92f, 0.92f, 1f);
+        };
+        PointerEventHandler released = (_, _) =>
+        {
+            if (!AreAnimationsEnabled || !button.IsEnabled)
+            {
+                button.Scale = Vector3.One;
+                return;
+            }
+            button.Scale = _hoveredFloatingPagers.Contains(button)
+                ? new Vector3(1.06f, 1.06f, 1f)
+                : Vector3.One;
+        };
+
+        button.AddHandler(UIElement.PointerPressedEvent, pressed, handledEventsToo: true);
+        button.AddHandler(UIElement.PointerReleasedEvent, released, handledEventsToo: true);
+        button.AddHandler(UIElement.PointerCaptureLostEvent, released, handledEventsToo: true);
+        button.AddHandler(UIElement.PointerCanceledEvent, released, handledEventsToo: true);
+    }
+
+    private void PagerFloatingButton_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is Button button)
+        {
+            _hoveredFloatingPagers.Add(button);
+            if (AreAnimationsEnabled && button.IsEnabled)
+                button.Scale = new Vector3(1.06f, 1.06f, 1f);
+        }
+    }
+
+    private void PagerFloatingButton_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is Button button)
+        {
+            _hoveredFloatingPagers.Remove(button);
+            button.Scale = Vector3.One;
+        }
+    }
+
+    private static void ResetElementMotionImmediate(UIElement element)
+    {
+        float preserveZ = element.Translation.Z;
+        element.OpacityTransition = null;
+        element.TranslationTransition = null;
+        element.Opacity = 1.0;
+        element.Translation = new Vector3(0f, 0f, preserveZ);
+    }
+
+    private void PlayEntranceMicroAnimation(
+        UIElement element,
+        float offsetX,
+        float offsetY,
+        double startOpacity = 0.0,
+        int durationMs = 170)
+    {
+        if (!AreAnimationsEnabled)
+        {
+            ResetElementMotionImmediate(element);
+            return;
+        }
+
+        int token = _motionTokens.TryGetValue(element, out int prev) ? prev + 1 : 1;
+        _motionTokens[element] = token;
+
+        float preserveZ = element.Translation.Z;
+        element.OpacityTransition = null;
+        element.TranslationTransition = null;
+        element.Opacity = startOpacity;
+        element.Translation = new Vector3(offsetX, offsetY, preserveZ);
+
+        TimeSpan duration = TimeSpan.FromMilliseconds(durationMs);
+        bool enqueued = DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Normal, () =>
+        {
+            if (_isDisposed || !_motionTokens.TryGetValue(element, out int current) || current != token)
+                return;
+
+            if (!AreAnimationsEnabled)
+            {
+                ResetElementMotionImmediate(element);
+                return;
+            }
+
+            element.OpacityTransition = new ScalarTransition { Duration = duration };
+            element.TranslationTransition = new Vector3Transition { Duration = duration };
+            element.Opacity = 1.0;
+            element.Translation = new Vector3(0f, 0f, preserveZ);
+        });
+
+        if (!enqueued)
+        {
+            ResetElementMotionImmediate(element);
+        }
     }
 
     private void FocusReaderStage() => EnsureReaderFocus();
@@ -3077,7 +4014,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private bool IsMenuBarFocused()
         => XamlRoot is not null &&
            FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused &&
-           IsDescendantOf(focused, AppMenuBar);
+           (IsDescendantOf(focused, MicrosoftMenuBar) || IsDescendantOf(focused, AppleMenuBar));
 
     private static bool IsDescendantOf(DependencyObject node, DependencyObject ancestor)
     {
@@ -3172,7 +4109,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
             if (SidebarSearchBox.FocusState != FocusState.Unfocused)
             {
-                CloseSidebarSearch();
+                FocusReaderStage();
                 e.Handled = true;
                 return;
             }
@@ -3191,14 +4128,28 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
                 return;
             }
 
-            if (_showSidebar && _sidebarTab == SidebarTab.Search)
+            if (_showSidebar && ReaderSplitView.DisplayMode == SplitViewDisplayMode.Overlay)
             {
-                CloseSidebarSearch();
+                SetSidebarVisible(false);
                 e.Handled = true;
                 return;
             }
 
-            if (App.MainWindow is MainWindow mainWin && mainWin.IsFullScreen)
+            if (!string.IsNullOrEmpty(_searchQueryText) || _searchMatches.Count > 0)
+            {
+                SetSearchQueryText(string.Empty, triggerSearch: true);
+                e.Handled = true;
+                return;
+            }
+
+            if (_showInspector && _isInspectorOverlayMode)
+            {
+                SetInspectorVisible(false);
+                e.Handled = true;
+                return;
+            }
+
+            if (OwnerWindow is MainWindow mainWin && mainWin.IsFullScreen)
             {
                 mainWin.SetFullScreen(false);
                 e.Handled = true;
@@ -3232,14 +4183,11 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             return;
         }
 
-        // Document Info Inspector: Ctrl+I (Command+I)
+        // Details / Inspector Pane: Ctrl+I (Command+I)
         if (ctrl && !alt && !shift && key == VirtualKey.I)
         {
-            if (_document is not null)
-            {
-                e.Handled = true;
-                await ShowDocumentInfoDialogAsync();
-            }
+            e.Handled = true;
+            ToggleInspectorPane();
             return;
         }
 
@@ -3447,7 +4395,10 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             if (_document is not null)
             {
                 e.Handled = true;
-                FocusGoToPageBox();
+                if (_menuBarStandard == MenuBarStandard.Apple)
+                    await ShowGoToPageDialogAsync();
+                else
+                    FocusGoToPageBox();
             }
             return;
         }
@@ -3456,7 +4407,12 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             if (_document is not null)
             {
                 e.Handled = true;
-                if (((_showSidebar && _sidebarTab == SidebarTab.Search) || _searchMatches.Count > 0) &&
+                if (_menuBarStandard == MenuBarStandard.Microsoft)
+                {
+                    if (!shift)
+                        FocusGoToPageBox();
+                }
+                else if (((_showSidebar && _sidebarTab == SidebarTab.Search) || _searchMatches.Count > 0) &&
                     _searchMatches.Count > 0)
                 {
                     await StepSearchMatchAsync(shift ? -1 : +1);
@@ -3489,7 +4445,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         }
 
         // Back / Forward navigation history: Alt+Left/Right or Ctrl+[ / Ctrl+]
-        if ((alt && !ctrl && !shift && key == VirtualKey.Left) ||
+        if ((alt && !ctrl && !shift && key == VirtualKey.Left && !IsMenuBarFocused()) ||
             (ctrl && !alt && !shift && key == VirtualKeyOpenBracket))
         {
             if (_backStack.Count > 0)
@@ -3499,7 +4455,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             }
             return;
         }
-        if ((alt && !ctrl && !shift && key == VirtualKey.Right) ||
+        if ((alt && !ctrl && !shift && key == VirtualKey.Right && !IsMenuBarFocused()) ||
             (ctrl && !alt && !shift && key == VirtualKeyCloseBracket))
         {
             if (_forwardStack.Count > 0)
@@ -3555,13 +4511,13 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         if (IsTextInputFocused()) return;
 
         // Previous / Next Page anywhere: Alt+Up / Alt+Down (Option+Up / Option+Down)
-        if (alt && !ctrl && !shift && key == VirtualKey.Up)
+        if (alt && !ctrl && !shift && key == VirtualKey.Up && !IsMenuBarFocused())
         {
             e.Handled = true;
             await StepPageAsync(-1);
             return;
         }
-        if (alt && !ctrl && !shift && key == VirtualKey.Down)
+        if (alt && !ctrl && !shift && key == VirtualKey.Down && !IsMenuBarFocused())
         {
             e.Handled = true;
             await StepPageAsync(+1);
@@ -3746,32 +4702,35 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private void UpdateZoomChrome()
     {
         bool hasDoc = _document is not null;
-        MenuViewZoomIn.IsEnabled = hasDoc;
-        MenuViewZoomOut.IsEnabled = hasDoc;
-        MenuViewActualSize.IsEnabled = hasDoc;
-        MenuViewFit.IsEnabled = hasDoc;
-        MenuViewFitPage.IsEnabled = hasDoc;
-        MenuViewFitWidth.IsEnabled = hasDoc;
+        bool isActual = hasDoc && _zoomMode == PageZoomMode.ActualSize;
+        bool isFit = hasDoc && _zoomMode == PageZoomMode.Fit;
+        bool isFitPage = hasDoc && _zoomMode == PageZoomMode.FitPage;
+        bool isFitWidth = hasDoc && _zoomMode == PageZoomMode.FitWidth;
 
-        MenuViewActualSize.IsChecked = hasDoc && _zoomMode == PageZoomMode.ActualSize;
-        MenuViewFit.IsChecked = hasDoc && _zoomMode == PageZoomMode.Fit;
-        MenuViewFitPage.IsChecked = hasDoc && _zoomMode == PageZoomMode.FitPage;
-        MenuViewFitWidth.IsChecked = hasDoc && _zoomMode == PageZoomMode.FitWidth;
+        MsMenuViewZoomIn.IsEnabled = hasDoc;
+        MsMenuViewZoomOut.IsEnabled = hasDoc;
+        MsMenuViewActualSize.IsEnabled = hasDoc;
+        MsMenuViewFit.IsEnabled = hasDoc;
+        MsMenuViewFitPage.IsEnabled = hasDoc;
+        MsMenuViewFitWidth.IsEnabled = hasDoc;
 
-        if (!hasDoc)
-        {
-            MenuViewZoomStatus.Text = "当前缩放：—";
-            return;
-        }
+        MsMenuViewActualSize.IsChecked = isActual;
+        MsMenuViewFit.IsChecked = isFit;
+        MsMenuViewFitPage.IsChecked = isFitPage;
+        MsMenuViewFitWidth.IsChecked = isFitWidth;
 
-        double effectivePct = Math.Round(GetCurrentEffectiveZoomScale() * 100.0);
-        MenuViewZoomStatus.Text = _zoomMode switch
-        {
-            PageZoomMode.Fit => $"当前缩放：自动适合 ({effectivePct:F0}%)",
-            PageZoomMode.FitPage => $"当前缩放：整页 ({effectivePct:F0}%)",
-            PageZoomMode.FitWidth => $"当前缩放：适宽 ({effectivePct:F0}%)",
-            _ => $"当前缩放：{Math.Round((_zoomMode == PageZoomMode.ActualSize ? 1.0 : _zoomFactor) * 100.0):F0}%"
-        };
+        AppleMenuViewZoomIn.IsEnabled = hasDoc;
+        AppleMenuViewZoomOut.IsEnabled = hasDoc;
+        AppleMenuViewActualSize.IsEnabled = hasDoc;
+        AppleMenuViewFit.IsEnabled = hasDoc;
+        AppleMenuViewFitPage.IsEnabled = hasDoc;
+        AppleMenuViewFitWidth.IsEnabled = hasDoc;
+
+        AppleMenuViewActualSize.IsChecked = isActual;
+        AppleMenuViewFit.IsChecked = isFit;
+        AppleMenuViewFitPage.IsChecked = isFitPage;
+        AppleMenuViewFitWidth.IsChecked = isFitWidth;
+        RefreshInspectorLiveContextFields();
     }
 
     private void SyncScrollerOpticalZoomLimits()
@@ -4720,8 +5679,6 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
                     ReleaseSurfacePointerCapture(null);
             }
 
-            double liveScale = Math.Clamp(_pinchBaseZoomScale * z, MinZoomFactor, MaxZoomFactor);
-            MenuViewZoomStatus.Text = $"当前缩放：{Math.Round(liveScale * 100.0):F0}%";
             if (_pageBottoms.Count > 0)
             {
                 _currentPage = FindFirstPageWithBottomAbove((ContinuousScroller.VerticalOffset + 24.0) / Math.Max(0.05, z));
@@ -4755,9 +5712,6 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
                 if (_isPointerPressedOnPage && _capturedSurface is not null)
                     ReleaseSurfacePointerCapture(null);
             }
-
-            double liveScale = Math.Clamp(_pinchBaseZoomScale * z, MinZoomFactor, MaxZoomFactor);
-            MenuViewZoomStatus.Text = $"当前缩放：{Math.Round(liveScale * 100.0):F0}%";
 
             if (_pinchCommitTimer is not null)
             {
@@ -5614,7 +6568,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             }
             else
             {
-                surface.SetHoverTip($"{annot.SubtypeLabel}（点击添加备注、修改颜色或删除）");
+                surface.SetHoverTip($"{annot.SubtypeLabel}（点击添加笔记、修改颜色或删除）");
             }
             return;
         }
@@ -5715,45 +6669,46 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         PdfPageAnnotation? hitAnnot = _showAnnotationsOnPage ? data?.HitTestAnnotation(normX, normY) : null;
 
         var flyout = new MenuFlyout();
+        bool isAppleStandard = _menuBarStandard == MenuBarStandard.Apple;
 
         if (_selectedRanges.Count > 0)
         {
-            var copyItem = new MenuFlyoutItem { Text = "复制选中文本", KeyboardAcceleratorTextOverride = "Ctrl+C" };
+            var copyItem = new MenuFlyoutItem { Text = "复制选中文本", Icon = new FontIcon { Glyph = "\uE8C8" }, KeyboardAcceleratorTextOverride = "Ctrl+C" };
             copyItem.Click += async (_, _) =>
             {
                 try { await CopySelectionToClipboardAsync(); }
                 catch (Exception ex) { ShowError("复制失败", ex.Message); }
             };
 
-            var findSelItem = new MenuFlyoutItem { Text = "查找所选内容", KeyboardAcceleratorTextOverride = "Ctrl+E" };
+            var findSelItem = new MenuFlyoutItem { Text = "查找所选内容", Icon = new FontIcon { Glyph = "\uE721" }, KeyboardAcceleratorTextOverride = "Ctrl+E" };
             findSelItem.Click += async (_, _) =>
             {
                 try { await UseSelectionForFindAsync(); }
                 catch (Exception ex) { ShowError("无法查找所选内容", ex.Message); }
             };
 
-            var hlItem = new MenuFlyoutItem { Text = "高亮选中文本", KeyboardAcceleratorTextOverride = "Ctrl+Shift+H" };
+            var hlItem = new MenuFlyoutItem { Text = "高亮选中文本", Icon = new FontIcon { Glyph = "\uE7E6" }, KeyboardAcceleratorTextOverride = "Ctrl+Shift+H" };
             hlItem.Click += async (_, _) =>
             {
                 try { await ApplySelectionMarkupAsync(PdfAnnotationSubtypes.Highlight); }
                 catch (Exception ex) { ShowError("添加高亮失败", ex.Message); }
             };
 
-            var hlNoteItem = new MenuFlyoutItem { Text = "高亮并添加笔记…", KeyboardAcceleratorTextOverride = "Ctrl+Alt+N" };
+            var hlNoteItem = new MenuFlyoutItem { Text = "高亮并添加笔记…", Icon = new FontIcon { Glyph = "\uE70F" }, KeyboardAcceleratorTextOverride = "Ctrl+Alt+N" };
             hlNoteItem.Click += async (_, _) =>
             {
                 try { await ApplySelectionMarkupAsync(PdfAnnotationSubtypes.Highlight, openNoteEditorAfter: true); }
                 catch (Exception ex) { ShowError("添加批注失败", ex.Message); }
             };
 
-            var ulItem = new MenuFlyoutItem { Text = "下划线选中文本", KeyboardAcceleratorTextOverride = "Ctrl+Shift+U" };
+            var ulItem = new MenuFlyoutItem { Text = "下划线选中文本", Icon = new FontIcon { Glyph = "\uE8DC" }, KeyboardAcceleratorTextOverride = "Ctrl+Shift+U" };
             ulItem.Click += async (_, _) =>
             {
                 try { await ApplySelectionMarkupAsync(PdfAnnotationSubtypes.Underline); }
                 catch (Exception ex) { ShowError("添加下划线失败", ex.Message); }
             };
 
-            var stItem = new MenuFlyoutItem { Text = "删除线选中文本", KeyboardAcceleratorTextOverride = "Ctrl+Shift+K" };
+            var stItem = new MenuFlyoutItem { Text = "删除线选中文本", Icon = new FontIcon { Glyph = "\uEDE0" }, KeyboardAcceleratorTextOverride = "Ctrl+Shift+K" };
             stItem.Click += async (_, _) =>
             {
                 try { await ApplySelectionMarkupAsync(PdfAnnotationSubtypes.StrikeOut); }
@@ -5771,10 +6726,14 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         }
         else if (hitAnnot is not null)
         {
-            var editItem = new MenuFlyoutItem { Text = "编辑笔记 / 更改颜色…" };
+            var editItem = new MenuFlyoutItem { Text = "编辑笔记 / 更改颜色…", Icon = new FontIcon { Glyph = "\uE70F" } };
             editItem.Click += (_, _) => ShowAnnotationFlyout(surface, localPt, hitAnnot, focusEditor: true);
 
-            var locateSidebarItem = new MenuFlyoutItem { Text = "在侧边栏批注列表显示" };
+            var locateSidebarItem = new MenuFlyoutItem
+            {
+                Text = isAppleStandard ? "在“高亮与笔记”中显示" : "在导航窗格中显示",
+                Icon = new FontIcon { Glyph = "\uE90C" }
+            };
             locateSidebarItem.Click += (_, _) =>
             {
                 SetSidebarVisible(true);
@@ -5786,13 +6745,13 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
             if (!string.IsNullOrWhiteSpace(hitAnnot.DisplayText))
             {
-                var copyAnnotItem = new MenuFlyoutItem { Text = "复制批注内容" };
+                var copyAnnotItem = new MenuFlyoutItem { Text = "复制批注内容", Icon = new FontIcon { Glyph = "\uE8C8" } };
                 copyAnnotItem.Click += (_, _) => CopyPlainTextToClipboard(hitAnnot.DisplayText);
                 flyout.Items.Add(copyAnnotItem);
             }
 
             flyout.Items.Add(new MenuFlyoutSeparator());
-            var deleteItem = new MenuFlyoutItem { Text = "删除此批注" };
+            var deleteItem = new MenuFlyoutItem { Text = "删除此批注", Icon = new FontIcon { Glyph = "\uE74D" } };
             deleteItem.Click += async (_, _) =>
             {
                 try { await DeleteAnnotationAsync(hitAnnot); }
@@ -5802,14 +6761,14 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         }
         else
         {
-            var addNoteHere = new MenuFlyoutItem { Text = "在此处添加便签批注…" };
+            var addNoteHere = new MenuFlyoutItem { Text = "在此处添加便签批注…", Icon = new FontIcon { Glyph = "\uE70B" } };
             addNoteHere.Click += async (_, _) =>
             {
                 try { await CreateStickyNoteAtAsync(surface, vm.PageIndex, normX, normY); }
                 catch (Exception ex) { ShowError("添加便签批注失败", ex.Message); }
             };
 
-            var selectAllItem = new MenuFlyoutItem { Text = "全选本页文本", KeyboardAcceleratorTextOverride = "Ctrl+A" };
+            var selectAllItem = new MenuFlyoutItem { Text = "全选本页文本", Icon = new FontIcon { Glyph = "\uE8B3" }, KeyboardAcceleratorTextOverride = "Ctrl+A" };
             selectAllItem.Click += async (_, _) =>
             {
                 try { await SelectAllOnCurrentPageAsync(); }
@@ -5828,7 +6787,12 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
                 catch (Exception ex) { ShowError("无法切换批注显示", ex.Message); }
             };
 
-            var showListItem = new MenuFlyoutItem { Text = "打开批注列表", KeyboardAcceleratorTextOverride = "Ctrl+Alt+4" };
+            var showListItem = new MenuFlyoutItem
+            {
+                Text = isAppleStandard ? "打开高亮与笔记" : "打开批注窗格",
+                Icon = new FontIcon { Glyph = "\uE90C" },
+                KeyboardAcceleratorTextOverride = "Ctrl+Alt+4"
+            };
             showListItem.Click += (_, _) => ActivateOrToggleSidebarTab(SidebarTab.Annotations);
 
             flyout.Items.Add(addNoteHere);
@@ -5838,6 +6802,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
                 var undoCtxItem = new MenuFlyoutItem
                 {
                     Text = $"撤销{_annotUndoStack[^1].Label}",
+                    Icon = new FontIcon { Glyph = "\uE7A7" },
                     KeyboardAcceleratorTextOverride = "Ctrl+Z"
                 };
                 undoCtxItem.Click += async (_, _) =>
@@ -5860,14 +6825,21 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
         MenuFlyoutSubItem BuildColorSubMenu()
         {
-            var sub = new MenuFlyoutSubItem { Text = "批注颜色" };
+            var sub = new MenuFlyoutSubItem { Text = "批注颜色", Icon = new FontIcon { Glyph = "\uE790" } };
             foreach (AnnotationColorPreset preset in Enum.GetValues<AnnotationColorPreset>())
             {
-                var ci = new ToggleMenuFlyoutItem
-                {
-                    Text = GetPresetDisplayName(preset),
-                    IsChecked = _annotColorPreset == preset
-                };
+                MenuFlyoutItem ci = isAppleStandard
+                    ? new ToggleMenuFlyoutItem
+                    {
+                        Text = GetPresetDisplayName(preset),
+                        IsChecked = _annotColorPreset == preset
+                    }
+                    : new RadioMenuFlyoutItem
+                    {
+                        Text = GetPresetDisplayName(preset),
+                        GroupName = $"{_radioScope}.CtxAnnotColor",
+                        IsChecked = _annotColorPreset == preset
+                    };
                 AnnotationColorPreset captured = preset;
                 ci.Click += (_, _) =>
                 {
@@ -6108,11 +7080,12 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             VerticalAlignment = VerticalAlignment.Center,
             Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, annot.ColorR, annot.ColorG, annot.ColorB))
         };
+        AutomationProperties.SetAccessibilityView(colorDot, AccessibilityView.Raw);
 
         var headerLabel = new TextBlock
         {
             Text = headerText,
-            FontSize = 12,
+            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
@@ -6130,9 +7103,25 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         var swatchPanel = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 4,
+            Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center
         };
+        var swatchVisuals = new List<(AnnotationColorPreset Preset, Button Button, Border Core, FontIcon Check)>();
+
+        void UpdateSwatchSelectionVisuals(AnnotationColorPreset? activePreset)
+        {
+            foreach ((AnnotationColorPreset preset, Button button, Border core, FontIcon check) in swatchVisuals)
+            {
+                bool selected = activePreset == preset;
+                string presetName = GetPresetDisplayName(preset);
+                check.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+                core.BorderThickness = new Thickness(selected ? 2 : 1);
+                button.BorderThickness = new Thickness(selected ? 1.5 : 1);
+                AutomationProperties.SetName(button, selected
+                    ? $"批注颜色：{presetName}（当前选中）"
+                    : $"批注颜色：{presetName}");
+            }
+        }
 
         Flyout? flyout = null;
         var noteBox = new TextBox
@@ -6144,21 +7133,45 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             PlaceholderText = "输入批注笔记内容… (Ctrl+Enter 保存)",
             Text = annot.Contents
         };
+        AutomationProperties.SetName(noteBox, "批注笔记内容");
 
         (byte R, byte G, byte B)? chosenColor = null;
         foreach (AnnotationColorPreset preset in Enum.GetValues<AnnotationColorPreset>())
         {
             (byte pr, byte pg, byte pb) = GetPresetRgb(preset);
-            var swatchBtn = new Button
+            var checkIcon = new FontIcon
             {
-                Width = 18,
-                Height = 18,
-                Padding = new Thickness(0),
-                CornerRadius = new CornerRadius(9),
+                Glyph = "\uE73E",
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 20, 20, 22)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed
+            };
+            AutomationProperties.SetAccessibilityView(checkIcon, AccessibilityView.Raw);
+            var swatchCore = new Border
+            {
+                Width = 20,
+                Height = 20,
+                CornerRadius = new CornerRadius(10),
                 Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, pr, pg, pb)),
                 BorderThickness = new Thickness(1),
-                BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(140, 255, 255, 255))
+                BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(160, 128, 128, 128)),
+                Child = checkIcon
             };
+            var swatchBtn = new Button
+            {
+                Width = 24,
+                Height = 24,
+                MinWidth = 0,
+                MinHeight = 0,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(12),
+                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                BorderThickness = new Thickness(1),
+                Content = swatchCore
+            };
+            swatchVisuals.Add((preset, swatchBtn, swatchCore, checkIcon));
             ToolTipService.SetToolTip(swatchBtn, GetPresetDisplayName(preset));
             AnnotationColorPreset capturedPreset = preset;
             swatchBtn.Click += async (_, _) =>
@@ -6166,6 +7179,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
                 _annotColorPreset = capturedPreset;
                 chosenColor = (pr, pg, pb);
                 colorDot.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, pr, pg, pb));
+                UpdateSwatchSelectionVisuals(capturedPreset);
                 UpdateAnnotationMenuChrome();
                 try
                 {
@@ -6178,6 +7192,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             };
             swatchPanel.Children.Add(swatchBtn);
         }
+        UpdateSwatchSelectionVisuals(MatchAnnotationColorPreset(annot.ColorR, annot.ColorG, annot.ColorB));
 
         var headerRow = new Grid();
         headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -6189,7 +7204,8 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         var stack = new StackPanel
         {
             Width = 340,
-            Spacing = 8
+            Spacing = 8,
+            RequestedTheme = ActualTheme
         };
         stack.Children.Add(headerRow);
 
@@ -6197,19 +7213,16 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         {
             var quoteBorder = new Border
             {
-                Padding = new Thickness(8, 5, 8, 5),
-                CornerRadius = new CornerRadius(5),
-                BorderThickness = new Thickness(3, 0, 0, 0),
+                Style = (Style)Resources["AnnotationQuoteCardStyle"],
+                BorderThickness = new Thickness(4, 0, 0, 0),
                 BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(255, annot.ColorR, annot.ColorG, annot.ColorB)),
-                Background = (Brush)Application.Current.Resources["ReaderCardBrush"],
                 Child = new TextBlock
                 {
                     Text = annot.QuotedText,
-                    FontSize = 12,
+                    Style = (Style)Resources["InspectorKeyTextStyle"],
                     MaxLines = 3,
                     TextTrimming = TextTrimming.CharacterEllipsis,
-                    TextWrapping = TextWrapping.Wrap,
-                    Foreground = (Brush)Application.Current.Resources["ReaderCaptionBrush"]
+                    TextWrapping = TextWrapping.Wrap
                 }
             };
             stack.Children.Add(quoteBorder);
@@ -6217,7 +7230,8 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
         stack.Children.Add(noteBox);
 
-        var deleteBtn = new Button { Content = "删除", FontSize = 12 };
+        var deleteBtn = new Button { Content = "删除" };
+        AutomationProperties.SetName(deleteBtn, "删除此批注");
         deleteBtn.Click += async (_, _) =>
         {
             flyout?.Hide();
@@ -6225,7 +7239,8 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             catch (Exception ex) { ShowError("删除批注失败", ex.Message); }
         };
 
-        var copyBtn = new Button { Content = "复制", FontSize = 12 };
+        var copyBtn = new Button { Content = "复制" };
+        AutomationProperties.SetName(copyBtn, "复制批注内容");
         copyBtn.Click += (_, _) =>
         {
             string toCopy = !string.IsNullOrWhiteSpace(noteBox.Text) ? noteBox.Text : annot.DisplayText;
@@ -6234,10 +7249,10 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
         var saveBtn = new Button
         {
-            Content = "保存备注",
-            FontSize = 12,
+            Content = "保存笔记",
             Style = (Style)Application.Current.Resources["AccentButtonStyle"]
         };
+        AutomationProperties.SetName(saveBtn, "保存笔记");
 
         async Task CommitSaveAsync()
         {
@@ -6259,7 +7274,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         var rightButtons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 6,
+            Spacing = 8,
             HorizontalAlignment = HorizontalAlignment.Right
         };
         rightButtons.Children.Add(copyBtn);
@@ -6314,6 +7329,26 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         _ => (250, 204, 21)
     };
 
+    private static AnnotationColorPreset? MatchAnnotationColorPreset(byte r, byte g, byte b)
+    {
+        AnnotationColorPreset? best = null;
+        int bestDistance = int.MaxValue;
+        foreach (AnnotationColorPreset preset in Enum.GetValues<AnnotationColorPreset>())
+        {
+            (byte pr, byte pg, byte pb) = GetPresetRgb(preset);
+            int dr = r - pr, dg = g - pg, db = b - pb;
+            if (Math.Abs(dr) > 28 || Math.Abs(dg) > 28 || Math.Abs(db) > 28)
+                continue;
+            int distance = dr * dr + dg * dg + db * db;
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = preset;
+            }
+        }
+        return best;
+    }
+
     private static string GetPresetDisplayName(AnnotationColorPreset preset) => preset switch
     {
         AnnotationColorPreset.Green => "翡翠绿",
@@ -6341,45 +7376,103 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         string undoLabel = canUndo ? $"撤销{_annotUndoStack[^1].Label}" : "撤销批注";
         string redoLabel = canRedo ? $"重做{_annotRedoStack[^1].Label}" : "重做批注";
 
-        MenuEditUndo.IsEnabled = canUndo;
-        MenuEditUndo.Text = undoLabel;
-        MenuEditRedo.IsEnabled = canRedo;
-        MenuEditRedo.Text = redoLabel;
-        MenuAnnotUndo.IsEnabled = canUndo;
-        MenuAnnotUndo.Text = undoLabel;
-        MenuAnnotRedo.IsEnabled = canRedo;
-        MenuAnnotRedo.Text = redoLabel;
+        MsMenuEditUndo.IsEnabled = canUndo;
+        MsMenuEditUndo.Text = undoLabel;
+        MsMenuEditRedo.IsEnabled = canRedo;
+        MsMenuEditRedo.Text = redoLabel;
 
-        MenuAnnotHighlight.IsEnabled = hasDoc;
-        MenuAnnotUnderline.IsEnabled = hasDoc;
-        MenuAnnotStrikeOut.IsEnabled = hasDoc;
-        MenuAnnotHighlightWithNote.IsEnabled = hasDoc;
-        MenuAnnotPlaceNote.IsEnabled = hasDoc;
-        MenuAnnotPlaceNote.IsChecked = _annotToolMode is AnnotationToolMode.PlaceSingleSticky or AnnotationToolMode.PlaceContinuousSticky;
+        AppleMenuEditUndo.IsEnabled = canUndo;
+        AppleMenuEditUndo.Text = undoLabel;
+        AppleMenuEditRedo.IsEnabled = canRedo;
+        AppleMenuEditRedo.Text = redoLabel;
 
-        MenuAnnotColorYellow.IsChecked = _annotColorPreset == AnnotationColorPreset.Yellow;
-        MenuAnnotColorGreen.IsChecked = _annotColorPreset == AnnotationColorPreset.Green;
-        MenuAnnotColorBlue.IsChecked = _annotColorPreset == AnnotationColorPreset.Blue;
-        MenuAnnotColorPink.IsChecked = _annotColorPreset == AnnotationColorPreset.Pink;
-        MenuAnnotColorPurple.IsChecked = _annotColorPreset == AnnotationColorPreset.Purple;
+        MsMenuAnnotHighlight.IsEnabled = hasDoc;
+        MsMenuAnnotUnderline.IsEnabled = hasDoc;
+        MsMenuAnnotStrikeOut.IsEnabled = hasDoc;
+        MsMenuAnnotHighlightWithNote.IsEnabled = hasDoc;
 
-        MenuAnnotToolNone.IsChecked = _annotToolMode == AnnotationToolMode.None;
-        MenuAnnotToolHighlight.IsChecked = _annotToolMode == AnnotationToolMode.AutoHighlight;
-        MenuAnnotToolUnderline.IsChecked = _annotToolMode == AnnotationToolMode.AutoUnderline;
-        MenuAnnotToolStrikeOut.IsChecked = _annotToolMode == AnnotationToolMode.AutoStrikeOut;
-        MenuAnnotToolSticky.IsChecked = _annotToolMode == AnnotationToolMode.PlaceContinuousSticky;
+        AppleMenuAnnotHighlight.IsEnabled = hasDoc;
+        AppleMenuAnnotUnderline.IsEnabled = hasDoc;
+        AppleMenuAnnotStrikeOut.IsEnabled = hasDoc;
+        AppleMenuAnnotHighlightWithNote.IsEnabled = hasDoc;
+        AppleMenuAnnotPlaceNote.IsEnabled = hasDoc;
 
-        MenuViewShowAnnotations.IsChecked = _showAnnotationsOnPage;
-        MenuAnnotShowOnPage.IsChecked = _showAnnotationsOnPage;
+        bool isYellow = _annotColorPreset == AnnotationColorPreset.Yellow;
+        bool isGreen = _annotColorPreset == AnnotationColorPreset.Green;
+        bool isBlue = _annotColorPreset == AnnotationColorPreset.Blue;
+        bool isPink = _annotColorPreset == AnnotationColorPreset.Pink;
+        bool isPurple = _annotColorPreset == AnnotationColorPreset.Purple;
+
+        MsMenuAnnotColorYellow.IsChecked = isYellow;
+        MsMenuAnnotColorGreen.IsChecked = isGreen;
+        MsMenuAnnotColorBlue.IsChecked = isBlue;
+        MsMenuAnnotColorPink.IsChecked = isPink;
+        MsMenuAnnotColorPurple.IsChecked = isPurple;
+
+        AppleMenuAnnotColorYellow.IsChecked = isYellow;
+        AppleMenuAnnotColorGreen.IsChecked = isGreen;
+        AppleMenuAnnotColorBlue.IsChecked = isBlue;
+        AppleMenuAnnotColorPink.IsChecked = isPink;
+        AppleMenuAnnotColorPurple.IsChecked = isPurple;
+
+        bool isToolNone = _annotToolMode == AnnotationToolMode.None;
+        bool isToolHighlight = _annotToolMode == AnnotationToolMode.AutoHighlight;
+        bool isToolUnderline = _annotToolMode == AnnotationToolMode.AutoUnderline;
+        bool isToolStrikeOut = _annotToolMode == AnnotationToolMode.AutoStrikeOut;
+        bool isToolSingleSticky = _annotToolMode == AnnotationToolMode.PlaceSingleSticky;
+        bool isToolSticky = _annotToolMode == AnnotationToolMode.PlaceContinuousSticky;
+
+        MsMenuAnnotToolNone.IsChecked = isToolNone;
+        MsMenuAnnotToolHighlight.IsChecked = isToolHighlight;
+        MsMenuAnnotToolUnderline.IsChecked = isToolUnderline;
+        MsMenuAnnotToolStrikeOut.IsChecked = isToolStrikeOut;
+        MsMenuAnnotToolSingleSticky.IsChecked = isToolSingleSticky;
+        MsMenuAnnotToolSticky.IsChecked = isToolSticky;
+
+        AppleMenuAnnotToolNone.IsChecked = isToolNone;
+        AppleMenuAnnotToolHighlight.IsChecked = isToolHighlight;
+        AppleMenuAnnotToolUnderline.IsChecked = isToolUnderline;
+        AppleMenuAnnotToolStrikeOut.IsChecked = isToolStrikeOut;
+        AppleMenuAnnotToolSingleSticky.IsChecked = isToolSingleSticky;
+        AppleMenuAnnotToolSticky.IsChecked = isToolSticky;
+
+        MsMenuViewShowAnnotations.IsChecked = _showAnnotationsOnPage;
+        AppleMenuViewToggleAnnotations.Text = _showAnnotationsOnPage ? "隐藏批注" : "显示批注";
+
+        if (_annotToolMode != AnnotationToolMode.None)
+        {
+            (byte r, byte g, byte b) = GetPresetRgb(_annotColorPreset);
+            var targetColor = Windows.UI.Color.FromArgb(255, r, g, b);
+            if (AnnotationModeDot.Background is not SolidColorBrush currentBrush || currentBrush.Color != targetColor)
+                AnnotationModeDot.Background = new SolidColorBrush(targetColor);
+            AutomationProperties.SetName(AnnotationModeBanner,
+                $"{AnnotationModeText.Text}，当前颜色：{GetPresetDisplayName(_annotColorPreset)}");
+        }
     }
 
     private void SetAnnotationToolMode(AnnotationToolMode mode)
     {
-        bool bannerWasVisible = AnnotationModeBanner.Visibility == Visibility.Visible;
+        bool bannerWasVisible = AnnotationModeBanner.IsHitTestVisible;
         _annotToolMode = mode;
+        bool animate = AreAnimationsEnabled;
+        if (!animate)
+        {
+            AnnotationModeBanner.OpacityTransition = null;
+            AnnotationModeBanner.TranslationTransition = null;
+        }
+        else
+        {
+            AnnotationModeBanner.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(180) };
+            AnnotationModeBanner.TranslationTransition ??= new Vector3Transition { Duration = TimeSpan.FromMilliseconds(220) };
+        }
+
         if (mode == AnnotationToolMode.None)
         {
-            AnnotationModeBanner.Visibility = Visibility.Collapsed;
+            AnnotationModeBanner.IsHitTestVisible = false;
+            ExitAnnotationModeButton.IsEnabled = false;
+            ExitAnnotationModeButton.IsTabStop = false;
+            AnnotationModeBanner.Opacity = 0.0;
+            AnnotationModeBanner.Translation = new Vector3(0f, animate ? -12f : 0f, 32f);
             foreach (PdfPageSurface s in _activeSurfaces)
                 s.SetCursor(InputSystemCursorShape.Arrow);
             if (bannerWasVisible)
@@ -6398,7 +7491,13 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
                 AnnotationToolMode.PlaceContinuousSticky => "连续便签：点击页面持续放置便签",
                 _ => "批注模式"
             };
-            AnnotationModeBanner.Visibility = Visibility.Visible;
+            AnnotationModeBanner.IsHitTestVisible = true;
+            ExitAnnotationModeButton.IsEnabled = true;
+            ExitAnnotationModeButton.IsTabStop = true;
+            AnnotationModeBanner.Opacity = 1.0;
+            AnnotationModeBanner.Translation = new Vector3(0f, 0f, 32f);
+            AutomationProperties.SetName(AnnotationModeBanner,
+                $"{AnnotationModeText.Text}，当前颜色：{GetPresetDisplayName(_annotColorPreset)}");
         }
         UpdateAnnotationMenuChrome();
     }
@@ -6435,6 +7534,8 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         if (_hasUnsavedAnnotations == dirty) return;
         _hasUnsavedAnnotations = dirty;
         TabMetadataChanged?.Invoke(this);
+        if (_showInspector)
+            RefreshInspectorLiveContextFields(force: true);
     }
 
     private async Task SetShowAnnotationsOnPageAsync(bool show)
@@ -6515,6 +7616,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
         if (_sidebarTab == SidebarTab.Annotations)
             OutlineCountText.Text = _document is not null && _allAnnotations.Count > 0 ? $"{_allAnnotations.Count} 条" : string.Empty;
+        RefreshInspectorLiveContextFields();
     }
 
     private async void AnnotationsList_ItemClick(object sender, ItemClickEventArgs e)
@@ -6544,7 +7646,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         PdfPageAnnotation annot = vm.Annotation;
         var flyout = new MenuFlyout();
 
-        var jumpItem = new MenuFlyoutItem { Text = "跳转到此批注" };
+        var jumpItem = new MenuFlyoutItem { Text = "跳转到此批注", Icon = new FontIcon { Glyph = "\uE72A" } };
         jumpItem.Click += async (_, _) =>
         {
             try
@@ -6555,7 +7657,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             catch (Exception ex) { ShowError("无法跳转到批注", ex.Message); }
         };
 
-        var editItem = new MenuFlyoutItem { Text = "编辑批注笔记…" };
+        var editItem = new MenuFlyoutItem { Text = "编辑批注笔记…", Icon = new FontIcon { Glyph = "\uE70F" } };
         editItem.Click += async (_, _) =>
         {
             try { await ShowAnnotationDialogEditorAsync(annot); }
@@ -6567,13 +7669,13 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
         if (!string.IsNullOrWhiteSpace(annot.DisplayText))
         {
-            var copyItem = new MenuFlyoutItem { Text = "复制批注内容" };
+            var copyItem = new MenuFlyoutItem { Text = "复制批注内容", Icon = new FontIcon { Glyph = "\uE8C8" } };
             copyItem.Click += (_, _) => CopyPlainTextToClipboard(annot.DisplayText);
             flyout.Items.Add(copyItem);
         }
 
         flyout.Items.Add(new MenuFlyoutSeparator());
-        var deleteItem = new MenuFlyoutItem { Text = "删除此批注" };
+        var deleteItem = new MenuFlyoutItem { Text = "删除此批注", Icon = new FontIcon { Glyph = "\uE74D" } };
         deleteItem.Click += async (_, _) =>
         {
             try { await DeleteAnnotationAsync(annot); }
@@ -6581,7 +7683,8 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         };
         flyout.Items.Add(deleteItem);
 
-        flyout.ShowAt(AnnotationsList, new FlyoutShowOptions { Position = e.GetPosition(AnnotationsList) });
+        UIElement targetList = sender as UIElement ?? AnnotationsList;
+        flyout.ShowAt(targetList, new FlyoutShowOptions { Position = e.GetPosition(targetList) });
         e.Handled = true;
     }
 
@@ -7037,9 +8140,8 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             stack.Children.Add(new TextBlock
             {
                 Text = $"引用内容：“{annot.QuotedText}”",
-                FontSize = 12,
-                TextWrapping = TextWrapping.Wrap,
-                Foreground = (Brush)Application.Current.Resources["ReaderCaptionBrush"]
+                Style = (Style)Resources["InspectorKeyTextStyle"],
+                TextWrapping = TextWrapping.Wrap
             });
         }
         stack.Children.Add(box);
@@ -7118,7 +8220,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
                 SuggestedFileName = Path.GetFileNameWithoutExtension(_document.FilePath)
             };
             picker.FileTypeChoices.Add("PDF 文档", new[] { ".pdf" });
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindow!));
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(OwnerWindow!));
             Windows.Storage.StorageFile? file = await picker.PickSaveFileAsync();
             if (file is null || string.IsNullOrWhiteSpace(file.Path))
                 return false;
@@ -7134,6 +8236,8 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             {
                 _savedAnnotStateToken = _annotStateToken;
                 MarkUnsavedAnnotations(false);
+                RefreshInspectorStaticDocumentFields();
+                RefreshInspectorLiveContextFields(force: true);
             }
             return true;
         }
@@ -7161,11 +8265,6 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         _cachedDocHasExtractableText = null;
         _searchQueryText = string.Empty;
         _lastExecutedSearchQuery = string.Empty;
-        _wasSidebarOpenBeforeSearch = _showSidebar;
-        if (_sidebarTab == SidebarTab.Search)
-        {
-            _sidebarTab = _lastContentSidebarTab == SidebarTab.Search ? SidebarTab.Outline : _lastContentSidebarTab;
-        }
 
         _suppressSearchUiSync = true;
         try
@@ -7185,20 +8284,10 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
     private void OpenSidebarSearch()
     {
-        if (!_showSidebar || _sidebarTab != SidebarTab.Search)
-        {
-            _wasSidebarOpenBeforeSearch = _showSidebar;
-            if (_sidebarTab != SidebarTab.Search)
-                _lastContentSidebarTab = _sidebarTab;
-        }
-
         if (!_showSidebar)
-        {
-            _sidebarTab = SidebarTab.Search;
             SetSidebarVisible(true);
-            SetSidebarTab(SidebarTab.Search, fromUser: true);
-        }
-        else if (_sidebarTab != SidebarTab.Search)
+
+        if (_sidebarTab != SidebarTab.Search)
         {
             SetSidebarTab(SidebarTab.Search, fromUser: true);
         }
@@ -7218,44 +8307,33 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         if (_document is not null)
         {
             SidebarSearchBox.IsEnabled = true;
-            if (SidebarSearchBox.Focus(FocusState.Keyboard) && !string.IsNullOrEmpty(SidebarSearchBox.Text))
-                SidebarSearchBox.SelectAll();
+            if (FindDescendant<TextBox>(SidebarSearchBox) is TextBox innerTb)
+            {
+                if (innerTb.Focus(FocusState.Keyboard) && !string.IsNullOrEmpty(innerTb.Text))
+                    innerTb.SelectAll();
+            }
+            else
+            {
+                SidebarSearchBox.Focus(FocusState.Keyboard);
+            }
         }
 
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             if (_isDisposed || !_showSidebar || _sidebarTab != SidebarTab.Search || _document is null)
                 return;
-            if (SidebarSearchBox.FocusState == FocusState.Unfocused)
+            if (FindDescendant<TextBox>(SidebarSearchBox) is TextBox innerTb)
+            {
+                if (innerTb.FocusState == FocusState.Unfocused)
+                    innerTb.Focus(FocusState.Keyboard);
+                if (!string.IsNullOrEmpty(innerTb.Text))
+                    innerTb.SelectAll();
+            }
+            else if (SidebarSearchBox.FocusState == FocusState.Unfocused)
+            {
                 SidebarSearchBox.Focus(FocusState.Keyboard);
-            if (!string.IsNullOrEmpty(SidebarSearchBox.Text))
-                SidebarSearchBox.SelectAll();
+            }
         });
-    }
-
-    private void CloseSidebarSearch(bool forceClosePane = false)
-    {
-        _searchDebounceTimer?.Stop();
-        _searchEpoch++;
-        _isSearching = false;
-        ClearSearchResults();
-
-        SidebarTab restoreTab = _lastContentSidebarTab == SidebarTab.Search
-            ? SidebarTab.Outline
-            : _lastContentSidebarTab;
-        bool shouldClosePane = forceClosePane || !_wasSidebarOpenBeforeSearch;
-
-        _sidebarTab = restoreTab;
-        if (shouldClosePane && _showSidebar)
-        {
-            SetSidebarVisible(false);
-        }
-        else
-        {
-            SetSidebarTab(restoreTab, fromUser: false);
-        }
-
-        FocusReaderStage();
     }
 
     private async Task UseSelectionForFindAsync()
@@ -7334,10 +8412,16 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private static string FormatSearchMatchTotal(int count)
         => count >= MaxSearchMatches ? $"{MaxSearchMatches}+" : count.ToString(CultureInfo.InvariantCulture);
 
-    private void SidebarSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    private void SidebarSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        if (_suppressSearchUiSync || _document is null) return;
-        SetSearchQueryText(SidebarSearchBox.Text, triggerSearch: true);
+        if (_suppressSearchUiSync || _document is null || args.Reason == AutoSuggestionBoxTextChangeReason.ProgrammaticChange)
+            return;
+        SetSearchQueryText(sender.Text, triggerSearch: true);
+    }
+
+    private async void SidebarSearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        await SubmitOrStepSearchFromBoxAsync(stepBackward: IsModifierDown(VirtualKey.Shift));
     }
 
     private async void SidebarSearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -7345,40 +8429,37 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         if (e.Key == VirtualKey.Escape)
         {
             e.Handled = true;
-            CloseSidebarSearch();
+            FocusReaderStage();
             return;
         }
 
-        if (e.Key == VirtualKey.Enter)
+        if (e.Key == VirtualKey.Enter && !e.Handled)
         {
             e.Handled = true;
-            string currentText = _searchQueryText;
-            string trimmed = currentText.Trim();
-            if (_searchDebounceTimer?.IsRunning == true ||
-                (!string.IsNullOrEmpty(trimmed) &&
-                 !string.Equals(trimmed, _lastExecutedSearchQuery, StringComparison.Ordinal)))
-            {
-                _searchDebounceTimer?.Stop();
-                await ExecuteSearchAsync(currentText);
-                return;
-            }
-
-            if (_searchMatches.Count == 0 && !string.IsNullOrWhiteSpace(currentText))
-            {
-                await ExecuteSearchAsync(currentText);
-                return;
-            }
-
-            bool shift = IsModifierDown(VirtualKey.Shift);
-            await StepSearchMatchAsync(shift ? -1 : +1);
+            await SubmitOrStepSearchFromBoxAsync(stepBackward: IsModifierDown(VirtualKey.Shift));
         }
     }
 
-    private void SearchClearButton_Click(object sender, RoutedEventArgs e)
+    private async Task SubmitOrStepSearchFromBoxAsync(bool stepBackward)
     {
-        SetSearchQueryText(string.Empty, triggerSearch: true);
-        if (_showSidebar && _sidebarTab == SidebarTab.Search && _document is not null)
-            SidebarSearchBox.Focus(FocusState.Keyboard);
+        string currentText = _searchQueryText;
+        string trimmed = currentText.Trim();
+        if (_searchDebounceTimer?.IsRunning == true ||
+            (!string.IsNullOrEmpty(trimmed) &&
+             !string.Equals(trimmed, _lastExecutedSearchQuery, StringComparison.Ordinal)))
+        {
+            _searchDebounceTimer?.Stop();
+            await ExecuteSearchAsync(currentText);
+            return;
+        }
+
+        if (_searchMatches.Count == 0 && !string.IsNullOrWhiteSpace(currentText))
+        {
+            await ExecuteSearchAsync(currentText);
+            return;
+        }
+
+        await StepSearchMatchAsync(stepBackward ? -1 : +1);
     }
 
     private async void SearchMatchCaseToggle_Click(object sender, RoutedEventArgs e)
@@ -7410,9 +8491,6 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
     private async void SearchNextButton_Click(object sender, RoutedEventArgs e)
         => await StepSearchMatchAsync(+1);
-
-    private void SearchCloseButton_Click(object sender, RoutedEventArgs e)
-        => CloseSidebarSearch();
 
     private async void SearchDebounceTimer_Tick(DispatcherQueueTimer sender, object args)
     {
@@ -7958,7 +9036,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
                     ["processors"] = Environment.ProcessorCount,
                     ["os"] = RuntimeInformation.OSDescription,
                     ["processArchitecture"] = RuntimeInformation.ProcessArchitecture.ToString(),
-                    ["appVersion"] = "0.1.0-prototype"
+                    ["appVersion"] = "1.2.0"
                 }
             };
 
@@ -7978,7 +9056,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
             await Task.Delay(120);
             TraceLog.Write("Closing window");
-            App.MainWindow?.Close();
+            OwnerWindow?.Close();
         }
         catch (Exception ex)
         {
@@ -8016,7 +9094,7 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         finally
         {
             await Task.Delay(120);
-            App.MainWindow?.Close();
+            OwnerWindow?.Close();
         }
     }
 

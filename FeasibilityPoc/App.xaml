@@ -11,31 +11,31 @@
             </ResourceDictionary.MergedDictionaries>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
-                    <!-- Layer 2: 100% opaque solid surface for Active Tab + MenuBar + Sidebar (no frosted glass) -->
-                    <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#FFF7F7F9" />
-                    <SolidColorBrush x:Key="TabViewItemHeaderDragBackground" Color="#FFF7F7F9" />
-                    <SolidColorBrush x:Key="ReaderChromeLayerBrush" Color="#FFF7F7F9" />
+                    <!-- Layer 1: Semi-opaque LayerOnMicaBaseAlt tint for Active Tab + MenuBar + Sidebar -->
+                    <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#B3FFFFFF" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderDragBackground" Color="#E6FFFFFF" />
+                    <SolidColorBrush x:Key="ReaderChromeLayerBrush" Color="#B3FFFFFF" />
                     <SolidColorBrush x:Key="ReaderToolbarBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="ReaderSidebarBrush" Color="Transparent" />
 
-                    <!-- Layer 3: 100% opaque neutral content area & cards -->
+                    <!-- Layer 2: 100% opaque neutral content area & cards -->
                     <SolidColorBrush x:Key="ReaderBackdropBrush" Color="#FFECEEF3" />
-                    <SolidColorBrush x:Key="ReaderHairlineBrush" Color="#FFE0E2E8" />
+                    <SolidColorBrush x:Key="ReaderHairlineBrush" Color="#16000000" />
                     <SolidColorBrush x:Key="PagePlaceholderBrush" Color="#FFFFFFFF" />
                     <SolidColorBrush x:Key="ReaderCardBrush" Color="#FFFFFFFF" />
                     <SolidColorBrush x:Key="ReaderCaptionBrush" Color="#FF5C6070" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
-                    <!-- Layer 2: 100% opaque solid surface for Active Tab + MenuBar + Sidebar (no frosted glass) -->
-                    <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#FF202020" />
-                    <SolidColorBrush x:Key="TabViewItemHeaderDragBackground" Color="#FF202020" />
-                    <SolidColorBrush x:Key="ReaderChromeLayerBrush" Color="#FF202020" />
+                    <!-- Layer 1: Semi-opaque LayerOnMicaBaseAlt tint for Active Tab + MenuBar + Sidebar -->
+                    <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#733A3A3A" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderDragBackground" Color="#CC3A3A3A" />
+                    <SolidColorBrush x:Key="ReaderChromeLayerBrush" Color="#733A3A3A" />
                     <SolidColorBrush x:Key="ReaderToolbarBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="ReaderSidebarBrush" Color="Transparent" />
 
-                    <!-- Layer 3: Exact #272727 Notepad opaque neutral content area & cards -->
+                    <!-- Layer 2: Exact #272727 Notepad opaque neutral content area & cards -->
                     <SolidColorBrush x:Key="ReaderBackdropBrush" Color="#FF272727" />
-                    <SolidColorBrush x:Key="ReaderHairlineBrush" Color="#FF333336" />
+                    <SolidColorBrush x:Key="ReaderHairlineBrush" Color="#19FFFFFF" />
                     <SolidColorBrush x:Key="PagePlaceholderBrush" Color="#FF1D1E22" />
                     <SolidColorBrush x:Key="ReaderCardBrush" Color="#FF303034" />
                     <SolidColorBrush x:Key="ReaderCaptionBrush" Color="#FFA8AEBC" />

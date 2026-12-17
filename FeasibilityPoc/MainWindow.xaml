@@ -30,19 +30,20 @@
             IsAddTabButtonVisible="True"
             SelectionChanged="DocumentTabs_SelectionChanged"
             TabCloseRequested="DocumentTabs_TabCloseRequested"
+            TabDroppedOutside="DocumentTabs_TabDroppedOutside"
             TabWidthMode="Equal">
             <TabView.Resources>
                 <ResourceDictionary>
                     <ResourceDictionary.ThemeDictionaries>
                         <ResourceDictionary x:Key="Light">
                             <SolidColorBrush x:Key="TabViewBackground" Color="Transparent" />
-                            <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#FFF7F7F9" />
-                            <SolidColorBrush x:Key="TabViewItemHeaderDragBackground" Color="#FFF7F7F9" />
+                            <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#B3FFFFFF" />
+                            <SolidColorBrush x:Key="TabViewItemHeaderDragBackground" Color="#E6FFFFFF" />
                         </ResourceDictionary>
                         <ResourceDictionary x:Key="Dark">
                             <SolidColorBrush x:Key="TabViewBackground" Color="Transparent" />
-                            <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#FF202020" />
-                            <SolidColorBrush x:Key="TabViewItemHeaderDragBackground" Color="#FF202020" />
+                            <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#733A3A3A" />
+                            <SolidColorBrush x:Key="TabViewItemHeaderDragBackground" Color="#CC3A3A3A" />
                         </ResourceDictionary>
                         <ResourceDictionary x:Key="HighContrast">
                             <SolidColorBrush x:Key="TabViewBackground" Color="{ThemeResource SystemColorWindowColor}" />
@@ -58,13 +59,14 @@
             <TabView.TabStripHeader>
                 <Grid
                     x:Name="LeftBrandInset"
-                    Padding="12,5,8,5"
+                    Padding="12,4,8,4"
                     VerticalAlignment="Stretch"
                     Background="Transparent">
                     <Image
                         x:Name="TitleBarBrandIcon"
                         Width="18"
                         Height="18"
+                        AutomationProperties.AccessibilityView="Raw"
                         VerticalAlignment="Center" />
                 </Grid>
             </TabView.TabStripHeader>
@@ -83,20 +85,23 @@
                     <Button
                         x:Name="ExitFullScreenTabButton"
                         Grid.Column="1"
-                        Margin="4,4,10,4"
-                        Padding="10,4"
+                        Margin="4,4,8,4"
+                        Padding="8,4"
                         VerticalAlignment="Center"
-                        Background="Transparent"
-                        BorderThickness="0"
+                        AutomationProperties.Name="退出全屏"
                         Click="ExitFullScreenTabButton_Click"
-                        CornerRadius="6"
+                        CornerRadius="{ThemeResource ControlCornerRadius}"
+                        Style="{StaticResource SubtleButtonStyle}"
                         ToolTipService.ToolTip="退出全屏 (F11 / Ctrl+Alt+F)"
                         Visibility="Collapsed">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon FontSize="12" Glyph="&#xE73F;" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon
+                                AutomationProperties.AccessibilityView="Raw"
+                                FontSize="12"
+                                Glyph="&#xE73F;" />
                             <TextBlock
                                 VerticalAlignment="Center"
-                                FontSize="12"
+                                Style="{StaticResource CaptionTextBlockStyle}"
                                 Text="退出全屏" />
                         </StackPanel>
                     </Button>

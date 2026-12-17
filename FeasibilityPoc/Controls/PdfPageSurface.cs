@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.Foundation;
 using Windows.UI;
+using Windows.UI.ViewManagement;
 
 namespace FeasibilityPoc.Controls;
 
@@ -42,10 +43,13 @@ public sealed partial class PdfPageSurface : UserControl
     private static readonly SolidColorBrush SearchStrokeBrush = new(Color.FromArgb(0xB0, 0xEA, 0xB3, 0x08));
     private static readonly SolidColorBrush ActiveSearchFillBrush = new(Color.FromArgb(0x78, 0xF9, 0x73, 0x16));
     private static readonly SolidColorBrush ActiveSearchStrokeBrush = new(Color.FromArgb(0xF0, 0xEA, 0x58, 0x0C));
-    private static readonly SolidColorBrush SelectionFillBrush = new(Color.FromArgb(0x4D, 0x00, 0x78, 0xD4));
+    private static readonly UISettings SharedUiSettings = new();
+    private static readonly AccessibilitySettings SharedAccessibility = new();
     private static readonly SolidColorBrush AnnotBadgeStrokeBrush = new(Colors.White);
     private static readonly SolidColorBrush StickyNoteLineBrush = new(Color.FromArgb(0xB8, 0x1E, 0x1E, 0x24));
 
+    private readonly SolidColorBrush _selectionFillBrush = new(ResolveSystemSelectionColor());
+    private readonly SolidColorBrush _selectionStrokeBrush = new(Colors.Transparent);
     private readonly Grid _root;
     private readonly Image _baseImage;
     private readonly Canvas _tileCanvas;
@@ -100,6 +104,11 @@ public sealed partial class PdfPageSurface : UserControl
 
         Loaded += Surface_Loaded;
         Unloaded += Surface_Unloaded;
+        ActualThemeChanged += (_, _) =>
+        {
+            RefreshSelectionBrush();
+            SyncOverlays();
+        };
         SizeChanged += Surface_SizeChanged;
         DataContextChanged += Surface_DataContextChanged;
 
@@ -142,7 +151,74 @@ public sealed partial class PdfPageSurface : UserControl
         _host?.RegisterSurface(this);
         AttachViewModel(DataContext as PdfPageVm);
         UpdateClip();
+        RefreshSelectionBrush();
         SyncAllFromVm();
+    }
+
+    private static bool IsHighContrastActive()
+    {
+        try
+        {
+            return SharedAccessibility.HighContrast;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static Color ResolveSystemSelectionColor()
+    {
+        try
+        {
+            if (IsHighContrastActive())
+            {
+                Color hcHighlight = SharedUiSettings.UIElementColor(UIElementType.Highlight);
+                return Color.FromArgb(0x6E, hcHighlight.R, hcHighlight.G, hcHighlight.B);
+            }
+
+            Color accent = SharedUiSettings.GetColorValue(UIColorType.Accent);
+            return Color.FromArgb(0x58, accent.R, accent.G, accent.B);
+        }
+        catch
+        {
+            try
+            {
+                if (Application.Current?.Resources.TryGetValue("SystemAccentColor", out object? value) == true &&
+                    value is Color resourceColor)
+                {
+                    return Color.FromArgb(0x58, resourceColor.R, resourceColor.G, resourceColor.B);
+                }
+            }
+            catch
+            {
+                // Fall through to the default Windows blue.
+            }
+        }
+
+        return Color.FromArgb(0x58, 0x00, 0x78, 0xD4);
+    }
+
+    private void RefreshSelectionBrush()
+    {
+        Color target = ResolveSystemSelectionColor();
+        if (_selectionFillBrush.Color != target)
+            _selectionFillBrush.Color = target;
+
+        Color strokeTarget = Colors.Transparent;
+        if (IsHighContrastActive())
+        {
+            try
+            {
+                strokeTarget = SharedUiSettings.UIElementColor(UIElementType.Highlight);
+            }
+            catch
+            {
+                strokeTarget = Colors.Transparent;
+            }
+        }
+        if (_selectionStrokeBrush.Color != strokeTarget)
+            _selectionStrokeBrush.Color = strokeTarget;
     }
 
     private void Surface_Unloaded(object sender, RoutedEventArgs e)
@@ -320,11 +396,15 @@ public sealed partial class PdfPageSurface : UserControl
                 AddHighlightRect(_vm.ActiveSearchRects[i], w, h, ActiveSearchFillBrush, ActiveSearchStrokeBrush, 1.5, 2.5, inflate: 1.5);
         }
 
-        // 4. Text selection rectangles (accent blue)
+        // 4. Text selection rectangles (follow the Windows system accent color)
         if (_vm.SelectionRects.Count > 0)
         {
+            RefreshSelectionBrush();
+            bool highContrast = IsHighContrastActive();
             for (int i = 0; i < _vm.SelectionRects.Count; i++)
-                AddHighlightRect(_vm.SelectionRects[i], w, h, SelectionFillBrush, stroke: null, strokeThickness: 0, radius: 1.5, inflate: 0.5);
+                AddHighlightRect(_vm.SelectionRects[i], w, h, _selectionFillBrush,
+                    stroke: highContrast ? _selectionStrokeBrush : null,
+                    strokeThickness: highContrast ? 1.25 : 0, radius: 1.5, inflate: 0.5);
         }
     }
 

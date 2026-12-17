@@ -10,58 +10,82 @@
     Background="Transparent"
     IsTabStop="True"
     Loaded="PageRoot_Loaded"
-    UseSystemFocusVisuals="False"
+    AutomationProperties.Name="PDF 阅读视图"
+    FocusVisualMargin="2"
     mc:Ignorable="d">
 
     <Page.Resources>
-        <Style x:Key="ToolbarButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="10,6" />
-            <Setter Property="CornerRadius" Value="6" />
+        <Style
+            x:Key="ToolbarButtonStyle"
+            BasedOn="{StaticResource SubtleButtonStyle}"
+            TargetType="Button">
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
             <Setter Property="MinWidth" Value="0" />
-            <Setter Property="Height" Value="34" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Height" Value="32" />
         </Style>
 
-        <Style x:Key="ModeToggleStyle" TargetType="ToggleButton">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="12,4" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="MinWidth" Value="0" />
-            <Setter Property="Height" Value="30" />
-            <Setter Property="FontSize" Value="13" />
-        </Style>
-
-        <Style x:Key="PagerButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="{ThemeResource ReaderCardBrush}" />
-            <Setter Property="BorderBrush" Value="{ThemeResource ReaderHairlineBrush}" />
+        <Style
+            x:Key="ModeToggleStyle"
+            BasedOn="{StaticResource DefaultToggleButtonStyle}"
+            TargetType="ToggleButton">
+            <Setter Property="Background" Value="{ThemeResource SubtleFillColorTransparentBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="18" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Height" Value="32" />
+        </Style>
+
+        <Style
+            x:Key="PagerButtonStyle"
+            BasedOn="{StaticResource DefaultButtonStyle}"
+            TargetType="Button">
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
             <Setter Property="Width" Value="36" />
             <Setter Property="Height" Value="36" />
             <Setter Property="Padding" Value="0" />
         </Style>
 
-        <Style x:Key="SidebarSplitButtonStyle" TargetType="SplitButton">
-            <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
-            <Setter Property="Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
-            <Setter Property="BorderBrush" Value="{ThemeResource AccentControlElevationBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Height" Value="32" />
-            <Setter Property="Padding" Value="9,4" />
+        <Style
+            x:Key="SearchOptionToggleStyle"
+            BasedOn="{StaticResource DefaultToggleButtonStyle}"
+            TargetType="ToggleButton">
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="FontSize" Value="12" />
         </Style>
 
-        <Style x:Key="SearchOptionToggleStyle" TargetType="ToggleButton">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="{ThemeResource ReaderHairlineBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="7,2" />
-            <Setter Property="CornerRadius" Value="5" />
-            <Setter Property="MinWidth" Value="0" />
-            <Setter Property="Height" Value="26" />
-            <Setter Property="FontSize" Value="11" />
+        <Style x:Key="AnnotationQuoteCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
+            <Setter Property="Padding" Value="8,4,8,4" />
+        </Style>
+
+        <Style
+            x:Key="InspectorKeyTextStyle"
+            BasedOn="{StaticResource CaptionTextBlockStyle}"
+            TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+        </Style>
+
+        <Style
+            x:Key="InspectorValueTextStyle"
+            BasedOn="{StaticResource CaptionTextBlockStyle}"
+            TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="VerticalAlignment" Value="Top" />
         </Style>
 
         <DataTemplate x:Key="PdfPageTemplate">
@@ -71,74 +95,83 @@
                 Background="{ThemeResource PagePlaceholderBrush}"
                 BorderBrush="{ThemeResource ReaderHairlineBrush}"
                 BorderThickness="1"
-                CornerRadius="3">
+                CornerRadius="2">
                 <controls:PdfPageSurface />
             </Border>
         </DataTemplate>
 
         <DataTemplate x:Key="OutlineItemTemplate">
             <TextBlock
-                FontSize="13"
+                AutomationProperties.Name="{Binding Content.Title}"
+                Style="{StaticResource BodyTextBlockStyle}"
                 Text="{Binding Content.Title}"
                 TextTrimming="CharacterEllipsis"
                 ToolTipService.ToolTip="{Binding Content.Title}" />
         </DataTemplate>
 
         <DataTemplate x:Key="SearchResultItemTemplate">
-            <StackPanel Padding="2,6" Spacing="3">
+            <StackPanel
+                Padding="4,8"
+                AutomationProperties.Name="{Binding AccessibleName}"
+                Spacing="4">
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock
-                        FontSize="11"
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
                         Text="{Binding PageLabel}" />
                     <TextBlock
                         Grid.Column="1"
-                        FontSize="11"
-                        Foreground="{ThemeResource ReaderCaptionBrush}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
                         Text="{Binding MatchNumberLabel}" />
                 </Grid>
                 <TextBlock
+                    controls:SearchSnippetHighlighter.HighlightBrush="{ThemeResource AccentTextFillColorPrimaryBrush}"
                     controls:SearchSnippetHighlighter.Match="{Binding}"
-                    FontSize="12"
                     MaxLines="2"
+                    Style="{StaticResource CaptionTextBlockStyle}"
                     TextTrimming="CharacterEllipsis"
                     TextWrapping="Wrap" />
             </StackPanel>
         </DataTemplate>
 
         <DataTemplate x:Key="AnnotationListItemTemplate">
-            <StackPanel Padding="2,6" Spacing="4">
-                <StackPanel Orientation="Horizontal" Spacing="6">
+            <StackPanel
+                Padding="4,8"
+                AutomationProperties.Name="{Binding AccessibleName}"
+                Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="8">
                     <Border
-                        Width="9"
-                        Height="9"
+                        Width="8"
+                        Height="8"
                         VerticalAlignment="Center"
+                        AutomationProperties.AccessibilityView="Raw"
                         Background="{Binding ColorBrush}"
-                        CornerRadius="4.5" />
+                        CornerRadius="4" />
                     <TextBlock
                         VerticalAlignment="Center"
-                        FontSize="11"
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
                         Text="{Binding HeaderLabel}"
                         TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <TextBlock
-                    FontSize="12"
-                    Foreground="{ThemeResource ReaderCaptionBrush}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     MaxLines="2"
+                    Style="{StaticResource CaptionTextBlockStyle}"
                     Text="{Binding QuotedPreview}"
                     TextTrimming="CharacterEllipsis"
                     TextWrapping="Wrap"
                     Visibility="{Binding QuotedVisibility}" />
                 <TextBlock
-                    FontSize="12"
                     MaxLines="3"
+                    Style="{StaticResource CaptionTextBlockStyle}"
                     Text="{Binding Contents}"
                     TextTrimming="CharacterEllipsis"
                     TextWrapping="Wrap"
@@ -151,7 +184,7 @@
                 Height="{Binding RowHeight}"
                 HorizontalAlignment="Center"
                 Orientation="Horizontal"
-                Spacing="18">
+                Spacing="16">
                 <Border
                     Width="{Binding Left.Width}"
                     Height="{Binding Left.Height}"
@@ -159,7 +192,7 @@
                     Background="{ThemeResource PagePlaceholderBrush}"
                     BorderBrush="{ThemeResource ReaderHairlineBrush}"
                     BorderThickness="1"
-                    CornerRadius="3">
+                    CornerRadius="2">
                     <controls:PdfPageSurface DataContext="{Binding Left}" />
                 </Border>
                 <Border
@@ -169,7 +202,7 @@
                     Background="{ThemeResource PagePlaceholderBrush}"
                     BorderBrush="{ThemeResource ReaderHairlineBrush}"
                     BorderThickness="1"
-                    CornerRadius="3"
+                    CornerRadius="2"
                     Visibility="{Binding RightVisibility}">
                     <controls:PdfPageSurface DataContext="{Binding Right}" />
                 </Border>
@@ -178,602 +211,1078 @@
 
         <DataTemplate x:Key="ThumbnailItemTemplate">
             <Button
-                Padding="6,5"
+                Padding="8,4"
                 HorizontalAlignment="Stretch"
                 HorizontalContentAlignment="Center"
-                Background="Transparent"
-                BorderThickness="0"
+                AutomationProperties.Name="{Binding AccessibleName}"
                 Click="ThumbnailItem_Click"
-                CornerRadius="6"
+                CornerRadius="{ThemeResource ControlCornerRadius}"
+                Style="{StaticResource SubtleButtonStyle}"
                 Tag="{Binding PageIndex}">
-                <StackPanel HorizontalAlignment="Center" Spacing="5">
+                <StackPanel HorizontalAlignment="Center" Spacing="4">
                     <Grid Width="{Binding Width}" Height="{Binding Height}">
                         <Border
                             Background="{ThemeResource PagePlaceholderBrush}"
                             BorderBrush="{ThemeResource ReaderHairlineBrush}"
                             BorderThickness="1"
-                            CornerRadius="4">
-                            <Image Source="{Binding Source}" Stretch="Fill" />
+                            CornerRadius="{ThemeResource ControlCornerRadius}">
+                            <Image
+                                AutomationProperties.AccessibilityView="Raw"
+                                Source="{Binding Source}"
+                                Stretch="Fill" />
                         </Border>
                         <Border
                             BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
-                            BorderThickness="2.5"
-                            CornerRadius="4"
+                            BorderThickness="2"
+                            CornerRadius="{ThemeResource ControlCornerRadius}"
                             IsHitTestVisible="False"
-                            Visibility="{Binding SelectedRingVisibility}" />
+                            Opacity="{Binding SelectedRingOpacity}">
+                            <Border.OpacityTransition>
+                                <ScalarTransition Duration="0:0:0.16" />
+                            </Border.OpacityTransition>
+                        </Border>
                     </Grid>
                     <TextBlock
                         HorizontalAlignment="Center"
-                        FontSize="11"
                         Opacity="{Binding LabelOpacity}"
-                        Text="{Binding PageLabel}" />
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{Binding PageLabel}">
+                        <TextBlock.OpacityTransition>
+                            <ScalarTransition Duration="0:0:0.16" />
+                        </TextBlock.OpacityTransition>
+                    </TextBlock>
                 </StackPanel>
             </Button>
         </DataTemplate>
     </Page.Resources>
 
     <Grid x:Name="RootGrid" Background="{ThemeResource ReaderChromeLayerBrush}">
+        <Grid.BackgroundTransition>
+            <BrushTransition Duration="0:0:0.22" />
+        </Grid.BackgroundTransition>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Sidebar SplitButton, MenuBar, PagerControl & Search button chrome bar -->
+        <!-- MenuBar, PagerControl & Dual Pane Toggle chrome bar -->
         <Border
             Grid.Row="0"
             MinHeight="40"
-            Padding="8,2,10,2"
+            Padding="4,4,8,4"
             Background="{ThemeResource ReaderToolbarBrush}">
-            <Grid ColumnSpacing="6">
+            <Border.BackgroundTransition>
+                <BrushTransition Duration="0:0:0.22" />
+            </Border.BackgroundTransition>
+            <Grid ColumnSpacing="4">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <SplitButton
-                    x:Name="SidebarSplitButton"
-                    Grid.Column="0"
-                    VerticalAlignment="Center"
-                    AutomationProperties.Name="切换侧边栏"
-                    Click="SidebarSplitButton_Click"
-                    Style="{StaticResource SidebarSplitButtonStyle}"
-                    ToolTipService.ToolTip="点击左半边显示或隐藏侧边栏 · 点击右半边切换目录、缩略图或批注">
-                    <SplitButton.Resources>
-                        <ResourceDictionary>
-                            <ResourceDictionary.ThemeDictionaries>
-                                <ResourceDictionary x:Key="Light">
-                                    <SolidColorBrush x:Key="SplitButtonBackground" Color="{ThemeResource SystemAccentColorDark1}" />
-                                    <SolidColorBrush x:Key="SplitButtonBackgroundPointerOver" Opacity="0.9" Color="{ThemeResource SystemAccentColorDark1}" />
-                                    <SolidColorBrush x:Key="SplitButtonBackgroundPressed" Opacity="0.82" Color="{ThemeResource SystemAccentColorDark2}" />
-                                    <SolidColorBrush x:Key="SplitButtonForeground" Color="#FFFFFFFF" />
-                                    <SolidColorBrush x:Key="SplitButtonForegroundPointerOver" Color="#FFFFFFFF" />
-                                    <SolidColorBrush x:Key="SplitButtonForegroundPressed" Color="#D9FFFFFF" />
-                                    <SolidColorBrush x:Key="SplitButtonForegroundSecondary" Color="#FFFFFFFF" />
-                                    <SolidColorBrush x:Key="SplitButtonForegroundSecondaryPressed" Color="#D9FFFFFF" />
-                                    <SolidColorBrush x:Key="SplitButtonBorderBrush" Color="#18000000" />
-                                    <SolidColorBrush x:Key="SplitButtonBorderBrushPointerOver" Color="#24000000" />
-                                    <SolidColorBrush x:Key="SplitButtonBorderBrushPressed" Color="Transparent" />
-                                    <SolidColorBrush x:Key="SplitButtonBorderBrushDivider" Color="#3DFFFFFF" />
-                                </ResourceDictionary>
-                                <ResourceDictionary x:Key="Dark">
-                                    <SolidColorBrush x:Key="SplitButtonBackground" Color="{ThemeResource SystemAccentColorLight2}" />
-                                    <SolidColorBrush x:Key="SplitButtonBackgroundPointerOver" Opacity="0.9" Color="{ThemeResource SystemAccentColorLight2}" />
-                                    <SolidColorBrush x:Key="SplitButtonBackgroundPressed" Opacity="0.82" Color="{ThemeResource SystemAccentColorLight1}" />
-                                    <SolidColorBrush x:Key="SplitButtonForeground" Color="#FF000000" />
-                                    <SolidColorBrush x:Key="SplitButtonForegroundPointerOver" Color="#FF000000" />
-                                    <SolidColorBrush x:Key="SplitButtonForegroundPressed" Color="#99000000" />
-                                    <SolidColorBrush x:Key="SplitButtonForegroundSecondary" Color="#FF000000" />
-                                    <SolidColorBrush x:Key="SplitButtonForegroundSecondaryPressed" Color="#99000000" />
-                                    <SolidColorBrush x:Key="SplitButtonBorderBrush" Color="#22FFFFFF" />
-                                    <SolidColorBrush x:Key="SplitButtonBorderBrushPointerOver" Color="#30FFFFFF" />
-                                    <SolidColorBrush x:Key="SplitButtonBorderBrushPressed" Color="Transparent" />
-                                    <SolidColorBrush x:Key="SplitButtonBorderBrushDivider" Color="#37000000" />
-                                </ResourceDictionary>
-                                <ResourceDictionary x:Key="HighContrast">
-                                    <SolidColorBrush x:Key="SplitButtonBackground" Color="{ThemeResource SystemColorHighlightColor}" />
-                                    <SolidColorBrush x:Key="SplitButtonBackgroundPointerOver" Color="{ThemeResource SystemColorHighlightColor}" />
-                                    <SolidColorBrush x:Key="SplitButtonBackgroundPressed" Color="{ThemeResource SystemColorHighlightColor}" />
-                                    <SolidColorBrush x:Key="SplitButtonForeground" Color="{ThemeResource SystemColorHighlightTextColor}" />
-                                    <SolidColorBrush x:Key="SplitButtonForegroundPointerOver" Color="{ThemeResource SystemColorHighlightTextColor}" />
-                                    <SolidColorBrush x:Key="SplitButtonForegroundPressed" Color="{ThemeResource SystemColorHighlightTextColor}" />
-                                    <SolidColorBrush x:Key="SplitButtonForegroundSecondary" Color="{ThemeResource SystemColorHighlightTextColor}" />
-                                    <SolidColorBrush x:Key="SplitButtonForegroundSecondaryPressed" Color="{ThemeResource SystemColorHighlightTextColor}" />
-                                    <SolidColorBrush x:Key="SplitButtonBorderBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
-                                    <SolidColorBrush x:Key="SplitButtonBorderBrushPointerOver" Color="{ThemeResource SystemColorHighlightTextColor}" />
-                                    <SolidColorBrush x:Key="SplitButtonBorderBrushPressed" Color="{ThemeResource SystemColorHighlightTextColor}" />
-                                    <SolidColorBrush x:Key="SplitButtonBorderBrushDivider" Color="{ThemeResource SystemColorHighlightTextColor}" />
-                                </ResourceDictionary>
-                            </ResourceDictionary.ThemeDictionaries>
-                        </ResourceDictionary>
-                    </SplitButton.Resources>
-                    <FontIcon
-                        x:Name="SidebarSplitIcon"
-                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                        FontSize="14"
-                        Glyph="&#xE90C;" />
-                    <SplitButton.Flyout>
-                        <MenuFlyout Opening="SidebarSplitFlyout_Opening" Placement="BottomEdgeAlignedLeft">
-                            <ToggleMenuFlyoutItem
-                                x:Name="SplitMenuOutline"
-                                Click="MenuViewSidebarTab_Click"
-                                Tag="outline"
-                                Text="目录" />
-                            <ToggleMenuFlyoutItem
-                                x:Name="SplitMenuThumbnails"
-                                Click="MenuViewSidebarTab_Click"
-                                Tag="thumbnails"
-                                Text="缩略图" />
-                            <ToggleMenuFlyoutItem
-                                x:Name="SplitMenuAnnotations"
-                                Click="MenuViewSidebarTab_Click"
-                                Tag="annotations"
-                                Text="批注" />
-                        </MenuFlyout>
-                    </SplitButton.Flyout>
-                </SplitButton>
-
                 <MenuBar
-                    x:Name="AppMenuBar"
-                    Grid.Column="1"
-                    Height="34"
-                    VerticalAlignment="Center">
-                    <MenuBarItem Title="文件">
+                    x:Name="MicrosoftMenuBar"
+                    Grid.Column="0"
+                    Height="32"
+                    VerticalAlignment="Center"
+                    Visibility="Visible">
+                    <MenuBarItem Title="文件" AccessKey="F">
                         <MenuFlyoutItem
-                            x:Name="MenuFileNewTab"
+                            x:Name="MsMenuFileNewTab"
+                            AccessKey="T"
                             Click="MenuFileNewTab_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+T"
                             Text="新建标签页" />
                         <MenuFlyoutItem
-                            x:Name="MenuFileOpen"
+                            x:Name="MsMenuFileNewWindow"
+                            AccessKey="N"
+                            Click="MenuFileNewWindow_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+N"
+                            Text="新建窗口" />
+                        <MenuFlyoutItem
+                            x:Name="MsMenuFileOpen"
+                            AccessKey="O"
                             Click="OpenButton_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+O"
                             Text="打开…" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem
-                            x:Name="MenuFileSave"
+                            x:Name="MsMenuFileSave"
+                            AccessKey="S"
                             Click="MenuFileSave_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+S"
                             Text="保存" />
                         <MenuFlyoutItem
-                            x:Name="MenuFileSaveAs"
+                            x:Name="MsMenuFileSaveAs"
+                            AccessKey="A"
                             Click="MenuFileSaveAs_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+Shift+S"
                             Text="另存为…" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem
-                            x:Name="MenuFileCloseTab"
+                            x:Name="MsMenuFileRevealInExplorer"
+                            AccessKey="E"
+                            Click="MenuFileRevealInExplorer_Click"
+                            Text="在文件资源管理器中显示" />
+                        <MenuFlyoutItem
+                            x:Name="MsMenuFileDocInfo"
+                            AccessKey="P"
+                            Click="MenuFileDocInfo_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+I"
+                            Text="文档属性" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="MsMenuFileCloseTab"
+                            AccessKey="C"
                             Click="MenuFileCloseTab_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+W"
                             Text="关闭标签页" />
                         <MenuFlyoutItem
-                            x:Name="MenuFileCloseDocument"
+                            x:Name="MsMenuFileCloseWindow"
+                            AccessKey="W"
+                            Click="MenuFileCloseWindow_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Shift+W"
+                            Text="关闭窗口" />
+                        <MenuFlyoutItem
+                            x:Name="MsMenuFileCloseDocument"
+                            AccessKey="D"
                             Click="MenuFileCloseDocument_Click"
-                            Text="关闭当前文档" />
+                            Text="关闭文档" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem
-                            x:Name="MenuFileRevealInExplorer"
-                            Click="MenuFileRevealInExplorer_Click"
-                            Text="在资源管理器中显示" />
-                        <MenuFlyoutItem
-                            x:Name="MenuFileDocInfo"
-                            Click="MenuFileDocInfo_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+I"
-                            Text="显示检查器（文档信息）…" />
-                        <MenuFlyoutSeparator />
-                        <MenuFlyoutItem
-                            x:Name="MenuFileExit"
+                            x:Name="MsMenuFileExit"
+                            AccessKey="X"
                             Click="MenuFileExit_Click"
-                            KeyboardAcceleratorTextOverride="Alt+F4"
                             Text="退出" />
                     </MenuBarItem>
 
-                    <MenuBarItem Title="编辑">
+                    <MenuBarItem Title="编辑" AccessKey="E">
                         <MenuFlyoutItem
-                            x:Name="MenuEditUndo"
+                            x:Name="MsMenuEditUndo"
+                            AccessKey="U"
                             Click="MenuEditUndo_Click"
                             IsEnabled="False"
                             KeyboardAcceleratorTextOverride="Ctrl+Z"
                             Text="撤销批注" />
                         <MenuFlyoutItem
-                            x:Name="MenuEditRedo"
+                            x:Name="MsMenuEditRedo"
+                            AccessKey="R"
                             Click="MenuEditRedo_Click"
                             IsEnabled="False"
                             KeyboardAcceleratorTextOverride="Ctrl+Y"
                             Text="重做批注" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem
-                            x:Name="MenuEditCopy"
+                            x:Name="MsMenuEditCopy"
+                            AccessKey="C"
                             Click="MenuEditCopy_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+C"
                             Text="复制" />
                         <MenuFlyoutItem
-                            x:Name="MenuEditSelectAll"
+                            x:Name="MsMenuEditSelectAll"
+                            AccessKey="A"
                             Click="MenuEditSelectAll_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+A"
                             Text="全选当前页" />
                         <MenuFlyoutItem
-                            x:Name="MenuEditClearSelection"
+                            x:Name="MsMenuEditClearSelection"
+                            AccessKey="L"
                             Click="MenuEditClearSelection_Click"
-                            KeyboardAcceleratorTextOverride="Esc"
                             Text="取消选择" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem
-                            x:Name="MenuEditFind"
+                            x:Name="MsMenuEditFind"
+                            AccessKey="F"
                             Click="MenuEditFind_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+F"
-                            Text="查找…" />
+                            Text="查找" />
                         <MenuFlyoutItem
-                            x:Name="MenuEditFindNext"
+                            x:Name="MsMenuEditFindNext"
+                            AccessKey="N"
                             Click="SearchNextButton_Click"
                             KeyboardAcceleratorTextOverride="F3"
                             Text="查找下一个" />
                         <MenuFlyoutItem
-                            x:Name="MenuEditFindPrev"
+                            x:Name="MsMenuEditFindPrev"
+                            AccessKey="P"
                             Click="SearchPrevButton_Click"
                             KeyboardAcceleratorTextOverride="Shift+F3"
                             Text="查找上一个" />
                         <MenuFlyoutItem
-                            x:Name="MenuEditUseSelectionForFind"
+                            x:Name="MsMenuEditUseSelectionForFind"
+                            AccessKey="S"
                             Click="MenuEditUseSelectionForFind_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+E"
                             Text="使用所选内容查找" />
                     </MenuBarItem>
 
-                    <MenuBarItem Title="显示">
+                    <MenuBarItem Title="查看" AccessKey="V">
                         <ToggleMenuFlyoutItem
-                            x:Name="MenuViewShowSidebar"
+                            x:Name="MsMenuViewSidebar"
+                            AccessKey="S"
                             Click="MenuViewShowSidebar_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+Alt+1"
-                            Text="显示侧边栏" />
-                        <ToggleMenuFlyoutItem
-                            x:Name="MenuViewThumbnails"
+                            Text="导航窗格" />
+                        <RadioMenuFlyoutItem
+                            x:Name="MsMenuViewThumbnails"
+                            AccessKey="T"
                             Click="MenuViewSidebarTab_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+Alt+2"
                             Tag="thumbnails"
                             Text="缩略图" />
-                        <ToggleMenuFlyoutItem
-                            x:Name="MenuViewOutline"
+                        <RadioMenuFlyoutItem
+                            x:Name="MsMenuViewOutline"
+                            AccessKey="O"
                             Click="MenuViewSidebarTab_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+Alt+3"
                             Tag="outline"
                             Text="目录" />
-                        <ToggleMenuFlyoutItem
-                            x:Name="MenuViewAnnotationsSidebar"
+                        <RadioMenuFlyoutItem
+                            x:Name="MsMenuViewAnnotationsSidebar"
+                            AccessKey="N"
                             Click="MenuViewSidebarTab_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+Alt+4"
                             Tag="annotations"
-                            Text="批注列表" />
+                            Text="批注" />
+                        <RadioMenuFlyoutItem
+                            x:Name="MsMenuViewSearchSidebar"
+                            AccessKey="Q"
+                            Click="MenuViewSidebarTab_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+F"
+                            Tag="search"
+                            Text="搜索" />
                         <MenuFlyoutSeparator />
                         <ToggleMenuFlyoutItem
-                            x:Name="MenuViewContinuous"
+                            x:Name="MsMenuViewDetailsPane"
+                            AccessKey="J"
+                            Click="MenuToggleInspector_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+I"
+                            Text="详细信息窗格" />
+                        <MenuFlyoutSeparator />
+                        <RadioMenuFlyoutItem
+                            x:Name="MsMenuViewContinuous"
+                            AccessKey="C"
                             Click="MenuViewMode_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+1"
                             Tag="continuous"
                             Text="连续滚动" />
-                        <ToggleMenuFlyoutItem
-                            x:Name="MenuViewSingle"
+                        <RadioMenuFlyoutItem
+                            x:Name="MsMenuViewSingle"
+                            AccessKey="G"
                             Click="MenuViewMode_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+2"
                             Tag="single"
                             Text="单页" />
-                        <ToggleMenuFlyoutItem
-                            x:Name="MenuViewDouble"
+                        <RadioMenuFlyoutItem
+                            x:Name="MsMenuViewDouble"
+                            AccessKey="D"
                             Click="MenuViewMode_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+3"
                             Tag="double"
-                            Text="双页对开" />
-                        <ToggleMenuFlyoutItem
-                            x:Name="MenuViewDoubleContinuous"
+                            Text="双页视图" />
+                        <RadioMenuFlyoutItem
+                            x:Name="MsMenuViewDoubleContinuous"
+                            AccessKey="B"
                             Click="MenuViewMode_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+4"
                             Tag="double-continuous"
-                            Text="双列连续滚动" />
+                            Text="双页连续滚动" />
                         <ToggleMenuFlyoutItem
-                            x:Name="MenuViewCoverAlone"
+                            x:Name="MsMenuViewCoverAlone"
+                            AccessKey="V"
                             Click="MenuViewCoverAlone_Click"
-                            Text="双页时首页独立作为封面" />
+                            Text="双页视图下首页独立成页" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem
-                            x:Name="MenuViewZoomStatus"
-                            IsEnabled="False"
-                            Text="当前缩放：—" />
-                        <MenuFlyoutItem
-                            x:Name="MenuViewZoomIn"
+                            x:Name="MsMenuViewZoomIn"
+                            AccessKey="I"
                             Click="ZoomInButton_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+="
                             Text="放大" />
                         <MenuFlyoutItem
-                            x:Name="MenuViewZoomOut"
+                            x:Name="MsMenuViewZoomOut"
+                            AccessKey="U"
                             Click="ZoomOutButton_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+-"
                             Text="缩小" />
-                        <ToggleMenuFlyoutItem
-                            x:Name="MenuViewActualSize"
+                        <RadioMenuFlyoutItem
+                            x:Name="MsMenuViewActualSize"
+                            AccessKey="1"
                             Click="MenuViewActualSize_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+0"
                             Text="实际大小 (100%)" />
-                        <ToggleMenuFlyoutItem
-                            x:Name="MenuViewFit"
+                        <RadioMenuFlyoutItem
+                            x:Name="MsMenuViewFit"
+                            AccessKey="F"
                             Click="MenuViewFit_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+9"
-                            Text="自动适合窗口" />
-                        <ToggleMenuFlyoutItem
-                            x:Name="MenuViewFitPage"
+                            Text="适合窗口" />
+                        <RadioMenuFlyoutItem
+                            x:Name="MsMenuViewFitPage"
+                            AccessKey="P"
                             Click="MenuViewFitPage_Click"
                             Text="适合整页" />
-                        <ToggleMenuFlyoutItem
-                            x:Name="MenuViewFitWidth"
+                        <RadioMenuFlyoutItem
+                            x:Name="MsMenuViewFitWidth"
+                            AccessKey="W"
                             Click="MenuViewFitWidth_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+8"
-                            Text="适合页面宽度" />
+                            Text="适合宽度" />
                         <MenuFlyoutSeparator />
                         <ToggleMenuFlyoutItem
-                            x:Name="MenuViewShowAnnotations"
+                            x:Name="MsMenuViewShowAnnotations"
+                            AccessKey="M"
                             Click="MenuViewShowAnnotations_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+Alt+A"
-                            Text="在页面上显示批注" />
+                            Text="页面批注" />
                         <MenuFlyoutSeparator />
-                        <MenuFlyoutSubItem Text="软件外观主题">
+                        <MenuFlyoutSubItem AccessKey="H" Text="应用主题">
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuThemeSystem"
+                                AccessKey="S"
+                                Click="MenuThemeSystem_Click"
+                                Text="跟随系统设置" />
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuThemeLight"
+                                AccessKey="L"
+                                Click="MenuThemeLight_Click"
+                                Text="浅色" />
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuThemeDark"
+                                AccessKey="D"
+                                Click="MenuThemeDark_Click"
+                                Text="深色" />
+                            <MenuFlyoutSeparator />
                             <MenuFlyoutItem
-                                x:Name="MenuThemeCycle"
+                                x:Name="MsMenuThemeCycle"
+                                AccessKey="C"
                                 Click="ThemeButton_Click"
                                 KeyboardAcceleratorTextOverride="Ctrl+Alt+T"
-                                Text="循环切换主题" />
-                            <MenuFlyoutSeparator />
-                            <ToggleMenuFlyoutItem
-                                x:Name="MenuThemeSystem"
-                                Click="MenuThemeSystem_Click"
-                                Text="跟随系统（默认）" />
-                            <ToggleMenuFlyoutItem
-                                x:Name="MenuThemeLight"
-                                Click="MenuThemeLight_Click"
-                                Text="浅色模式" />
-                            <ToggleMenuFlyoutItem
-                                x:Name="MenuThemeDark"
-                                Click="MenuThemeDark_Click"
-                                Text="深色模式" />
+                                Text="切换下一主题" />
                         </MenuFlyoutSubItem>
-                        <MenuFlyoutSubItem Text="纸面护眼反色">
+                        <MenuFlyoutSubItem AccessKey="R" Text="页面反色">
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuInvertFollowApp"
+                                AccessKey="A"
+                                Click="MenuInvertFollowApp_Click"
+                                Text="跟随应用主题" />
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuInvertOn"
+                                AccessKey="N"
+                                Click="MenuInvertOn_Click"
+                                Text="开" />
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuInvertOff"
+                                AccessKey="F"
+                                Click="MenuInvertOff_Click"
+                                Text="关" />
+                            <MenuFlyoutSeparator />
                             <MenuFlyoutItem
-                                x:Name="MenuInvertToggle"
+                                x:Name="MsMenuInvertToggle"
+                                AccessKey="T"
                                 Click="MenuInvertToggle_Click"
                                 KeyboardAcceleratorTextOverride="Ctrl+Alt+I"
-                                Text="切换纸面反色" />
-                            <MenuFlyoutSeparator />
-                            <ToggleMenuFlyoutItem
-                                x:Name="MenuInvertFollowApp"
-                                Click="MenuInvertFollowApp_Click"
-                                Text="跟随软件深浅色（默认）" />
-                            <ToggleMenuFlyoutItem
-                                x:Name="MenuInvertOn"
-                                Click="MenuInvertOn_Click"
-                                Text="始终开启反色" />
-                            <ToggleMenuFlyoutItem
-                                x:Name="MenuInvertOff"
-                                Click="MenuInvertOff_Click"
-                                Text="始终关闭反色" />
+                                Text="切换页面反色" />
                         </MenuFlyoutSubItem>
                         <MenuFlyoutSeparator />
                         <ToggleMenuFlyoutItem
-                            x:Name="MenuViewFullScreen"
+                            x:Name="MsMenuViewFullScreen"
+                            AccessKey="L"
                             Click="MenuViewFullScreen_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+Alt+F"
-                            Text="全屏显示" />
+                            KeyboardAcceleratorTextOverride="F11"
+                            Text="全屏" />
                     </MenuBarItem>
 
-                    <MenuBarItem Title="前往">
+                    <MenuBarItem Title="转到" AccessKey="G">
                         <MenuFlyoutItem
-                            x:Name="MenuGoPrevPage"
+                            x:Name="MsMenuGoPrevPage"
+                            AccessKey="P"
                             Click="PrevButton_Click"
                             KeyboardAcceleratorTextOverride="Alt+↑"
                             Text="上一页" />
                         <MenuFlyoutItem
-                            x:Name="MenuGoNextPage"
+                            x:Name="MsMenuGoNextPage"
+                            AccessKey="N"
                             Click="NextButton_Click"
                             KeyboardAcceleratorTextOverride="Alt+↓"
                             Text="下一页" />
                         <MenuFlyoutItem
-                            x:Name="MenuGoPageUp"
+                            x:Name="MsMenuGoPageUp"
+                            AccessKey="U"
                             Click="MenuGoPageUp_Click"
-                            KeyboardAcceleratorTextOverride="Shift+Space"
-                            Text="向上一屏" />
+                            KeyboardAcceleratorTextOverride="PageUp"
+                            Text="上一屏" />
                         <MenuFlyoutItem
-                            x:Name="MenuGoPageDown"
+                            x:Name="MsMenuGoPageDown"
+                            AccessKey="D"
                             Click="MenuGoPageDown_Click"
-                            KeyboardAcceleratorTextOverride="Space"
-                            Text="向下一屏" />
+                            KeyboardAcceleratorTextOverride="PageDown"
+                            Text="下一屏" />
                         <MenuFlyoutItem
-                            x:Name="MenuGoFirstPage"
+                            x:Name="MsMenuGoFirstPage"
+                            AccessKey="F"
                             Click="MenuGoFirstPage_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+↑"
-                            Text="首页" />
+                            KeyboardAcceleratorTextOverride="Home"
+                            Text="第一页" />
                         <MenuFlyoutItem
-                            x:Name="MenuGoLastPage"
+                            x:Name="MsMenuGoLastPage"
+                            AccessKey="L"
                             Click="MenuGoLastPage_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+↓"
-                            Text="末页" />
+                            KeyboardAcceleratorTextOverride="End"
+                            Text="最后一页" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem
-                            x:Name="MenuGoBack"
+                            x:Name="MsMenuGoBack"
+                            AccessKey="B"
                             Click="HistoryBackButton_Click"
                             KeyboardAcceleratorTextOverride="Alt+←"
                             Text="后退" />
                         <MenuFlyoutItem
-                            x:Name="MenuGoForward"
+                            x:Name="MsMenuGoForward"
+                            AccessKey="W"
                             Click="HistoryForwardButton_Click"
                             KeyboardAcceleratorTextOverride="Alt+→"
                             Text="前进" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem
-                            x:Name="MenuGoToPage"
+                            x:Name="MsMenuGoToPage"
+                            AccessKey="G"
                             Click="MenuGoToPage_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+Alt+G"
-                            Text="跳转到页码…" />
+                            KeyboardAcceleratorTextOverride="Ctrl+G"
+                            Text="转到页码" />
                     </MenuBarItem>
 
-                    <MenuBarItem Title="批注">
+                    <MenuBarItem Title="批注" AccessKey="A">
                         <MenuFlyoutItem
-                            x:Name="MenuAnnotUndo"
+                            x:Name="MsMenuAnnotHighlight"
+                            AccessKey="H"
+                            Click="MenuAnnotHighlight_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Shift+H"
+                            Text="高亮所选文本" />
+                        <MenuFlyoutItem
+                            x:Name="MsMenuAnnotUnderline"
+                            AccessKey="U"
+                            Click="MenuAnnotUnderline_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Shift+U"
+                            Text="下划线所选文本" />
+                        <MenuFlyoutItem
+                            x:Name="MsMenuAnnotStrikeOut"
+                            AccessKey="S"
+                            Click="MenuAnnotStrikeOut_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Shift+K"
+                            Text="删除线所选文本" />
+                        <MenuFlyoutItem
+                            x:Name="MsMenuAnnotHighlightWithNote"
+                            AccessKey="N"
+                            Click="MenuAnnotHighlightWithNote_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Alt+N"
+                            Text="高亮并编辑笔记…" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutSubItem AccessKey="M" Text="标注工具模式">
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuAnnotToolNone"
+                                AccessKey="R"
+                                Click="MenuAnnotToolMode_Click"
+                                Tag="none"
+                                Text="阅读与选词" />
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuAnnotToolHighlight"
+                                AccessKey="H"
+                                Click="MenuAnnotToolMode_Click"
+                                Tag="highlight"
+                                Text="连续划词高亮" />
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuAnnotToolUnderline"
+                                AccessKey="U"
+                                Click="MenuAnnotToolMode_Click"
+                                Tag="underline"
+                                Text="连续划词下划线" />
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuAnnotToolStrikeOut"
+                                AccessKey="S"
+                                Click="MenuAnnotToolMode_Click"
+                                Tag="strikeout"
+                                Text="连续划词删除线" />
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuAnnotToolSingleSticky"
+                                AccessKey="P"
+                                Click="MenuAnnotToolMode_Click"
+                                KeyboardAcceleratorTextOverride="Ctrl+Shift+N"
+                                Tag="single-sticky"
+                                Text="单次放置便签" />
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuAnnotToolSticky"
+                                AccessKey="T"
+                                Click="MenuAnnotToolMode_Click"
+                                Tag="sticky"
+                                Text="连续放置便签" />
+                        </MenuFlyoutSubItem>
+                        <MenuFlyoutSubItem AccessKey="C" Text="批注颜色">
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuAnnotColorYellow"
+                                AccessKey="Y"
+                                Click="MenuAnnotColor_Click"
+                                Tag="yellow"
+                                Text="琥珀黄" />
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuAnnotColorGreen"
+                                AccessKey="G"
+                                Click="MenuAnnotColor_Click"
+                                Tag="green"
+                                Text="翡翠绿" />
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuAnnotColorBlue"
+                                AccessKey="B"
+                                Click="MenuAnnotColor_Click"
+                                Tag="blue"
+                                Text="天空蓝" />
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuAnnotColorPink"
+                                AccessKey="P"
+                                Click="MenuAnnotColor_Click"
+                                Tag="pink"
+                                Text="珊瑚粉" />
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuAnnotColorPurple"
+                                AccessKey="V"
+                                Click="MenuAnnotColor_Click"
+                                Tag="purple"
+                                Text="薰衣草紫" />
+                        </MenuFlyoutSubItem>
+                    </MenuBarItem>
+
+                    <MenuBarItem
+                        x:Name="MsWindowMenuBarItem"
+                        AccessKey="W"
+                        PointerEntered="WindowMenuBarItem_PointerEntered"
+                        Title="窗口">
+                        <MenuFlyoutItem
+                            x:Name="MsMenuWindowMoveTabToNewWindow"
+                            AccessKey="M"
+                            Click="MenuWindowMoveTabToNewWindow_Click"
+                            Text="将当前标签页移至新窗口" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="MsMenuWindowNextTab"
+                            AccessKey="N"
+                            Click="MenuWindowNextTab_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Tab"
+                            Text="下一个标签页" />
+                        <MenuFlyoutItem
+                            x:Name="MsMenuWindowPrevTab"
+                            AccessKey="P"
+                            Click="MenuWindowPrevTab_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Shift+Tab"
+                            Text="上一个标签页" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="MsMenuWindowCloseOthers"
+                            AccessKey="O"
+                            Click="MenuWindowCloseOthers_Click"
+                            Text="关闭其他标签页" />
+                        <MenuFlyoutItem
+                            x:Name="MsMenuWindowCloseRight"
+                            AccessKey="R"
+                            Click="MenuWindowCloseRight_Click"
+                            Text="关闭右侧标签页" />
+                        <MenuFlyoutSeparator x:Name="MsMenuWindowTabListSeparator" />
+                    </MenuBarItem>
+
+                    <MenuBarItem Title="帮助" AccessKey="H">
+                        <MenuFlyoutItem
+                            x:Name="MsMenuHelpShortcuts"
+                            AccessKey="K"
+                            Click="MenuHelpShortcuts_Click"
+                            KeyboardAcceleratorTextOverride="F1"
+                            Text="键盘快捷键" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutSubItem AccessKey="M" Text="菜单栏规范">
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuHelpStandardMicrosoft"
+                                AccessKey="W"
+                                Click="MenuBarStandard_Click"
+                                Tag="microsoft"
+                                Text="Microsoft Windows 规范" />
+                            <RadioMenuFlyoutItem
+                                x:Name="MsMenuHelpStandardApple"
+                                AccessKey="A"
+                                Click="MenuBarStandard_Click"
+                                Tag="apple"
+                                Text="Apple macOS 预览规范" />
+                        </MenuFlyoutSubItem>
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="MsMenuHelpAbout"
+                            AccessKey="A"
+                            Click="MenuHelpAbout_Click"
+                            Text="关于 Luma PDF" />
+                    </MenuBarItem>
+                </MenuBar>
+
+                <MenuBar
+                    x:Name="AppleMenuBar"
+                    Grid.Column="0"
+                    Height="32"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed">
+                    <MenuBarItem Title="文件">
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuFileNewWindow"
+                            Click="MenuFileNewWindow_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+N"
+                            Text="新建窗口" />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuFileNewTab"
+                            Click="MenuFileNewTab_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+T"
+                            Text="新建标签页" />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuFileOpen"
+                            Click="OpenButton_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+O"
+                            Text="打开…" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuFileCloseTab"
+                            Click="MenuFileCloseTab_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+W"
+                            Text="关闭标签页" />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuFileCloseWindow"
+                            Click="MenuFileCloseWindow_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Shift+W"
+                            Text="关闭窗口" />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuFileCloseDocument"
+                            Click="MenuFileCloseDocument_Click"
+                            Text="关闭文稿" />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuFileSave"
+                            Click="MenuFileSave_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+S"
+                            Text="存储" />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuFileSaveAs"
+                            Click="MenuFileSaveAs_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Shift+S"
+                            Text="存储为…" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuFileRevealInExplorer"
+                            Click="MenuFileRevealInExplorer_Click"
+                            Text="在文件资源管理器中显示" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuFileExit"
+                            Click="MenuFileExit_Click"
+                            Text="退出 Luma PDF" />
+                    </MenuBarItem>
+
+                    <MenuBarItem Title="编辑">
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuEditUndo"
                             Click="MenuEditUndo_Click"
                             IsEnabled="False"
                             KeyboardAcceleratorTextOverride="Ctrl+Z"
                             Text="撤销批注" />
                         <MenuFlyoutItem
-                            x:Name="MenuAnnotRedo"
+                            x:Name="AppleMenuEditRedo"
                             Click="MenuEditRedo_Click"
                             IsEnabled="False"
-                            KeyboardAcceleratorTextOverride="Ctrl+Y"
+                            KeyboardAcceleratorTextOverride="Ctrl+Shift+Z"
                             Text="重做批注" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem
-                            x:Name="MenuAnnotHighlight"
-                            Click="MenuAnnotHighlight_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+Shift+H"
-                            Text="高亮选中文本" />
+                            x:Name="AppleMenuEditCopy"
+                            Click="MenuEditCopy_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+C"
+                            Text="拷贝" />
                         <MenuFlyoutItem
-                            x:Name="MenuAnnotUnderline"
-                            Click="MenuAnnotUnderline_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+Shift+U"
-                            Text="下划线选中文本" />
+                            x:Name="AppleMenuEditSelectAll"
+                            Click="MenuEditSelectAll_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+A"
+                            Text="全选" />
                         <MenuFlyoutItem
-                            x:Name="MenuAnnotStrikeOut"
-                            Click="MenuAnnotStrikeOut_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+Shift+K"
-                            Text="删除线选中文本" />
-                        <MenuFlyoutItem
-                            x:Name="MenuAnnotHighlightWithNote"
-                            Click="MenuAnnotHighlightWithNote_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+Alt+N"
-                            Text="高亮并添加批注…" />
-                        <ToggleMenuFlyoutItem
-                            x:Name="MenuAnnotPlaceNote"
-                            Click="MenuAnnotPlaceNote_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+Shift+N"
-                            Text="添加便签批注（点击页面放置）" />
+                            x:Name="AppleMenuEditClearSelection"
+                            Click="MenuEditClearSelection_Click"
+                            Text="取消全选" />
                         <MenuFlyoutSeparator />
+                        <MenuFlyoutSubItem Text="查找">
+                            <MenuFlyoutItem
+                                x:Name="AppleMenuEditFind"
+                                Click="MenuEditFind_Click"
+                                KeyboardAcceleratorTextOverride="Ctrl+F"
+                                Text="查找…" />
+                            <MenuFlyoutItem
+                                x:Name="AppleMenuEditFindNext"
+                                Click="SearchNextButton_Click"
+                                KeyboardAcceleratorTextOverride="F3"
+                                Text="查找下一个" />
+                            <MenuFlyoutItem
+                                x:Name="AppleMenuEditFindPrev"
+                                Click="SearchPrevButton_Click"
+                                KeyboardAcceleratorTextOverride="Shift+F3"
+                                Text="查找上一个" />
+                            <MenuFlyoutItem
+                                x:Name="AppleMenuEditUseSelectionForFind"
+                                Click="MenuEditUseSelectionForFind_Click"
+                                KeyboardAcceleratorTextOverride="Ctrl+E"
+                                Text="使用所选内容查找" />
+                        </MenuFlyoutSubItem>
+                    </MenuBarItem>
+
+                    <MenuBarItem Title="显示">
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuViewToggleSidebar"
+                            Click="MenuViewShowSidebar_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Alt+1"
+                            Text="隐藏边栏" />
+                        <ToggleMenuFlyoutItem
+                            x:Name="AppleMenuViewThumbnails"
+                            Click="MenuViewSidebarTab_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Alt+2"
+                            Tag="thumbnails"
+                            Text="缩略图" />
+                        <ToggleMenuFlyoutItem
+                            x:Name="AppleMenuViewOutline"
+                            Click="MenuViewSidebarTab_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Alt+3"
+                            Tag="outline"
+                            Text="内容目录" />
+                        <ToggleMenuFlyoutItem
+                            x:Name="AppleMenuViewAnnotationsSidebar"
+                            Click="MenuViewSidebarTab_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Alt+4"
+                            Tag="annotations"
+                            Text="高亮与笔记" />
+                        <MenuFlyoutSeparator />
+                        <ToggleMenuFlyoutItem
+                            x:Name="AppleMenuViewContinuous"
+                            Click="MenuViewMode_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+1"
+                            Tag="continuous"
+                            Text="连续滚动" />
+                        <ToggleMenuFlyoutItem
+                            x:Name="AppleMenuViewSingle"
+                            Click="MenuViewMode_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+2"
+                            Tag="single"
+                            Text="单页" />
+                        <ToggleMenuFlyoutItem
+                            x:Name="AppleMenuViewDouble"
+                            Click="MenuViewMode_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+3"
+                            Tag="double"
+                            Text="双页" />
+                        <ToggleMenuFlyoutItem
+                            x:Name="AppleMenuViewDoubleContinuous"
+                            Click="MenuViewMode_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+4"
+                            Tag="double-continuous"
+                            Text="双页连续" />
+                        <ToggleMenuFlyoutItem
+                            x:Name="AppleMenuViewCoverAlone"
+                            Click="MenuViewCoverAlone_Click"
+                            Text="双页显示时首页单独显示" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuViewZoomIn"
+                            Click="ZoomInButton_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+="
+                            Text="放大" />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuViewZoomOut"
+                            Click="ZoomOutButton_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+-"
+                            Text="缩小" />
+                        <ToggleMenuFlyoutItem
+                            x:Name="AppleMenuViewActualSize"
+                            Click="MenuViewActualSize_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+0"
+                            Text="实际大小" />
+                        <ToggleMenuFlyoutItem
+                            x:Name="AppleMenuViewFit"
+                            Click="MenuViewFit_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+9"
+                            Text="自动缩放" />
+                        <ToggleMenuFlyoutItem
+                            x:Name="AppleMenuViewFitPage"
+                            Click="MenuViewFitPage_Click"
+                            Text="缩放至适当大小" />
+                        <ToggleMenuFlyoutItem
+                            x:Name="AppleMenuViewFitWidth"
+                            Click="MenuViewFitWidth_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+8"
+                            Text="缩放至页面宽度" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuViewToggleAnnotations"
+                            Click="MenuViewShowAnnotations_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Alt+A"
+                            Text="隐藏批注" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutSubItem Text="外观">
+                            <ToggleMenuFlyoutItem
+                                x:Name="AppleMenuThemeSystem"
+                                Click="MenuThemeSystem_Click"
+                                Text="自动（跟随系统）" />
+                            <ToggleMenuFlyoutItem
+                                x:Name="AppleMenuThemeLight"
+                                Click="MenuThemeLight_Click"
+                                Text="浅色" />
+                            <ToggleMenuFlyoutItem
+                                x:Name="AppleMenuThemeDark"
+                                Click="MenuThemeDark_Click"
+                                Text="深色" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem
+                                x:Name="AppleMenuThemeCycle"
+                                Click="ThemeButton_Click"
+                                KeyboardAcceleratorTextOverride="Ctrl+Alt+T"
+                                Text="循环切换外观" />
+                        </MenuFlyoutSubItem>
+                        <MenuFlyoutSubItem Text="纸面护眼反色">
+                            <ToggleMenuFlyoutItem
+                                x:Name="AppleMenuInvertFollowApp"
+                                Click="MenuInvertFollowApp_Click"
+                                Text="跟随外观" />
+                            <ToggleMenuFlyoutItem
+                                x:Name="AppleMenuInvertOn"
+                                Click="MenuInvertOn_Click"
+                                Text="开启反色" />
+                            <ToggleMenuFlyoutItem
+                                x:Name="AppleMenuInvertOff"
+                                Click="MenuInvertOff_Click"
+                                Text="关闭反色" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem
+                                x:Name="AppleMenuInvertToggle"
+                                Click="MenuInvertToggle_Click"
+                                KeyboardAcceleratorTextOverride="Ctrl+Alt+I"
+                                Text="切换纸面反色" />
+                        </MenuFlyoutSubItem>
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuViewToggleFullScreen"
+                            Click="MenuViewFullScreen_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Alt+F"
+                            Text="进入全屏幕" />
+                    </MenuBarItem>
+
+                    <MenuBarItem Title="前往">
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuGoPrevPage"
+                            Click="PrevButton_Click"
+                            KeyboardAcceleratorTextOverride="Alt+↑"
+                            Text="上一页" />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuGoNextPage"
+                            Click="NextButton_Click"
+                            KeyboardAcceleratorTextOverride="Alt+↓"
+                            Text="下一页" />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuGoPageUp"
+                            Click="MenuGoPageUp_Click"
+                            KeyboardAcceleratorTextOverride="Shift+Space"
+                            Text="向上一屏" />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuGoPageDown"
+                            Click="MenuGoPageDown_Click"
+                            KeyboardAcceleratorTextOverride="Space"
+                            Text="向下一屏" />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuGoFirstPage"
+                            Click="MenuGoFirstPage_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+↑"
+                            Text="第一页" />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuGoLastPage"
+                            Click="MenuGoLastPage_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+↓"
+                            Text="最后一页" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuGoBack"
+                            Click="HistoryBackButton_Click"
+                            KeyboardAcceleratorTextOverride="Alt+←"
+                            Text="后退" />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuGoForward"
+                            Click="HistoryForwardButton_Click"
+                            KeyboardAcceleratorTextOverride="Alt+→"
+                            Text="前进" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuGoToPageDialog"
+                            Click="AppleMenuGoToPageDialog_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+Alt+G"
+                            Text="前往页码…" />
+                    </MenuBarItem>
+
+                    <MenuBarItem Title="工具">
+                        <MenuFlyoutSubItem Text="批注">
+                            <MenuFlyoutItem
+                                x:Name="AppleMenuAnnotHighlight"
+                                Click="MenuAnnotHighlight_Click"
+                                KeyboardAcceleratorTextOverride="Ctrl+Shift+H"
+                                Text="高亮文本" />
+                            <MenuFlyoutItem
+                                x:Name="AppleMenuAnnotUnderline"
+                                Click="MenuAnnotUnderline_Click"
+                                KeyboardAcceleratorTextOverride="Ctrl+Shift+U"
+                                Text="给文本加下划线" />
+                            <MenuFlyoutItem
+                                x:Name="AppleMenuAnnotStrikeOut"
+                                Click="MenuAnnotStrikeOut_Click"
+                                KeyboardAcceleratorTextOverride="Ctrl+Shift+K"
+                                Text="给文本加删除线" />
+                            <MenuFlyoutItem
+                                x:Name="AppleMenuAnnotHighlightWithNote"
+                                Click="MenuAnnotHighlightWithNote_Click"
+                                KeyboardAcceleratorTextOverride="Ctrl+Alt+N"
+                                Text="高亮并添加笔记…" />
+                            <MenuFlyoutItem
+                                x:Name="AppleMenuAnnotPlaceNote"
+                                Click="MenuAnnotPlaceNote_Click"
+                                KeyboardAcceleratorTextOverride="Ctrl+Shift+N"
+                                Text="添加笔记" />
+                        </MenuFlyoutSubItem>
                         <MenuFlyoutSubItem Text="批注颜色">
                             <ToggleMenuFlyoutItem
-                                x:Name="MenuAnnotColorYellow"
+                                x:Name="AppleMenuAnnotColorYellow"
                                 Click="MenuAnnotColor_Click"
                                 Tag="yellow"
-                                Text="琥珀黄（默认）" />
+                                Text="琥珀黄" />
                             <ToggleMenuFlyoutItem
-                                x:Name="MenuAnnotColorGreen"
+                                x:Name="AppleMenuAnnotColorGreen"
                                 Click="MenuAnnotColor_Click"
                                 Tag="green"
                                 Text="翡翠绿" />
                             <ToggleMenuFlyoutItem
-                                x:Name="MenuAnnotColorBlue"
+                                x:Name="AppleMenuAnnotColorBlue"
                                 Click="MenuAnnotColor_Click"
                                 Tag="blue"
                                 Text="天空蓝" />
                             <ToggleMenuFlyoutItem
-                                x:Name="MenuAnnotColorPink"
+                                x:Name="AppleMenuAnnotColorPink"
                                 Click="MenuAnnotColor_Click"
                                 Tag="pink"
                                 Text="珊瑚粉" />
                             <ToggleMenuFlyoutItem
-                                x:Name="MenuAnnotColorPurple"
+                                x:Name="AppleMenuAnnotColorPurple"
                                 Click="MenuAnnotColor_Click"
                                 Tag="purple"
                                 Text="薰衣草紫" />
                         </MenuFlyoutSubItem>
-                        <MenuFlyoutSubItem Text="连续标注工具">
+                        <MenuFlyoutSubItem Text="连续标注模式">
                             <ToggleMenuFlyoutItem
-                                x:Name="MenuAnnotToolNone"
+                                x:Name="AppleMenuAnnotToolNone"
                                 Click="MenuAnnotToolMode_Click"
-                                KeyboardAcceleratorTextOverride="Esc"
                                 Tag="none"
-                                Text="关闭（普通阅读与选词）" />
+                                Text="无（文本选择）" />
                             <ToggleMenuFlyoutItem
-                                x:Name="MenuAnnotToolHighlight"
+                                x:Name="AppleMenuAnnotToolHighlight"
                                 Click="MenuAnnotToolMode_Click"
                                 Tag="highlight"
                                 Text="划词自动高亮" />
                             <ToggleMenuFlyoutItem
-                                x:Name="MenuAnnotToolUnderline"
+                                x:Name="AppleMenuAnnotToolUnderline"
                                 Click="MenuAnnotToolMode_Click"
                                 Tag="underline"
                                 Text="划词自动下划线" />
                             <ToggleMenuFlyoutItem
-                                x:Name="MenuAnnotToolStrikeOut"
+                                x:Name="AppleMenuAnnotToolStrikeOut"
                                 Click="MenuAnnotToolMode_Click"
                                 Tag="strikeout"
                                 Text="划词自动删除线" />
                             <ToggleMenuFlyoutItem
-                                x:Name="MenuAnnotToolSticky"
+                                x:Name="AppleMenuAnnotToolSingleSticky"
+                                Click="MenuAnnotToolMode_Click"
+                                Tag="single-sticky"
+                                Text="单次放置笔记" />
+                            <ToggleMenuFlyoutItem
+                                x:Name="AppleMenuAnnotToolSticky"
                                 Click="MenuAnnotToolMode_Click"
                                 Tag="sticky"
-                                Text="点击持续放置便签" />
+                                Text="连续放置笔记" />
                         </MenuFlyoutSubItem>
                         <MenuFlyoutSeparator />
-                        <ToggleMenuFlyoutItem
-                            x:Name="MenuAnnotShowOnPage"
-                            Click="MenuViewShowAnnotations_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+Alt+A"
-                            Text="在页面上显示批注" />
-                        <ToggleMenuFlyoutItem
-                            x:Name="MenuAnnotShowList"
-                            Click="MenuViewSidebarTab_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+Alt+4"
-                            Tag="annotations"
-                            Text="显示侧边栏批注列表" />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuToolsInspector"
+                            Click="MenuToggleInspector_Click"
+                            KeyboardAcceleratorTextOverride="Ctrl+I"
+                            Text="显示检查器" />
                     </MenuBarItem>
 
-                    <MenuBarItem x:Name="WindowMenuBarItem" Title="窗口">
+                    <MenuBarItem
+                        x:Name="AppleWindowMenuBarItem"
+                        PointerEntered="WindowMenuBarItem_PointerEntered"
+                        Title="窗口">
                         <MenuFlyoutItem
-                            x:Name="MenuWindowNewTab"
-                            Click="MenuFileNewTab_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+T"
-                            Text="新建标签页" />
+                            x:Name="AppleMenuWindowMinimize"
+                            Click="AppleMenuWindowMinimize_Click"
+                            Text="最小化" />
                         <MenuFlyoutItem
-                            x:Name="MenuWindowNextTab"
+                            x:Name="AppleMenuWindowMoveTabToNewWindow"
+                            Click="MenuWindowMoveTabToNewWindow_Click"
+                            Text="将标签页移到新窗口" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="AppleMenuWindowNextTab"
                             Click="MenuWindowNextTab_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+Tab"
                             Text="显示下一个标签页" />
                         <MenuFlyoutItem
-                            x:Name="MenuWindowPrevTab"
+                            x:Name="AppleMenuWindowPrevTab"
                             Click="MenuWindowPrevTab_Click"
                             KeyboardAcceleratorTextOverride="Ctrl+Shift+Tab"
                             Text="显示上一个标签页" />
-                        <MenuFlyoutSeparator />
                         <MenuFlyoutItem
-                            x:Name="MenuWindowCloseTab"
-                            Click="MenuFileCloseTab_Click"
-                            KeyboardAcceleratorTextOverride="Ctrl+W"
-                            Text="关闭当前标签页" />
-                        <MenuFlyoutItem
-                            x:Name="MenuWindowCloseOthers"
+                            x:Name="AppleMenuWindowCloseOthers"
                             Click="MenuWindowCloseOthers_Click"
                             Text="关闭其他标签页" />
+                        <MenuFlyoutSeparator />
                         <MenuFlyoutItem
-                            x:Name="MenuWindowCloseRight"
-                            Click="MenuWindowCloseRight_Click"
-                            Text="关闭右侧标签页" />
-                        <MenuFlyoutSeparator x:Name="MenuWindowTabListSeparator" />
+                            x:Name="AppleMenuWindowBringAllToFront"
+                            Click="AppleMenuWindowBringAllToFront_Click"
+                            Text="前置全部窗口" />
+                        <MenuFlyoutSeparator x:Name="AppleMenuWindowTabListSeparator" />
                     </MenuBarItem>
 
                     <MenuBarItem Title="帮助">
                         <MenuFlyoutItem
-                            x:Name="MenuHelpShortcuts"
+                            x:Name="AppleMenuHelpShortcuts"
                             Click="MenuHelpShortcuts_Click"
                             KeyboardAcceleratorTextOverride="F1"
-                            Text="键盘快捷键…" />
+                            Text="Luma PDF 键盘快捷键" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutSubItem Text="菜单栏规范">
+                            <RadioMenuFlyoutItem
+                                x:Name="AppleMenuHelpStandardMicrosoft"
+                                Click="MenuBarStandard_Click"
+                                Tag="microsoft"
+                                Text="Microsoft Windows 规范" />
+                            <RadioMenuFlyoutItem
+                                x:Name="AppleMenuHelpStandardApple"
+                                Click="MenuBarStandard_Click"
+                                Tag="apple"
+                                Text="Apple macOS 预览规范" />
+                        </MenuFlyoutSubItem>
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem
-                            x:Name="MenuHelpAbout"
+                            x:Name="AppleMenuHelpAbout"
                             Click="MenuHelpAbout_Click"
-                            Text="关于 Luma PDF…" />
+                            Text="关于 Luma PDF" />
                     </MenuBarItem>
                 </MenuBar>
 
                 <PagerControl
                     x:Name="PagePager"
-                    Grid.Column="3"
+                    Grid.Column="2"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Center"
                     AutomationProperties.Name="页码导航"
@@ -789,32 +1298,66 @@
                     SelectedIndexChanged="PagePager_SelectedIndexChanged"
                     SelectedPageIndex="0"
                     SuffixText="/"
-                    ToolTipService.ToolTip="当前页码 · 点击左右箭头翻页，或输入页码按 Enter 跳转 (Ctrl+Alt+G)" />
+                    ToolTipService.ToolTip="当前页码 · 点击左右箭头翻页，或输入页码按 Enter 跳转 (Ctrl+G)" />
 
                 <Border
-                    Grid.Column="4"
+                    Grid.Column="3"
                     Width="1"
                     Height="16"
                     Margin="2,0,2,0"
                     VerticalAlignment="Center"
                     Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
-                <Button
-                    x:Name="TopSearchButton"
-                    Grid.Column="5"
-                    Width="34"
+                <ToggleButton
+                    x:Name="TopNavigationButton"
+                    Grid.Column="4"
+                    Width="32"
                     Height="32"
                     Padding="0"
                     VerticalAlignment="Center"
-                    AutomationProperties.Name="查找"
-                    Click="TopSearchButton_Click"
-                    Style="{StaticResource ToolbarButtonStyle}"
-                    ToolTipService.ToolTip="查找 (Ctrl+F)">
+                    AutomationProperties.AutomationId="TopNavigationButton"
+                    AutomationProperties.Name="导航窗格"
+                    Click="TopNavigationButton_Click"
+                    IsChecked="True"
+                    Style="{StaticResource ModeToggleStyle}"
+                    ToolTipService.ToolTip="导航窗格 (Ctrl+Alt+1)">
                     <FontIcon
+                        x:Name="TopNavigationIcon"
+                        AutomationProperties.AccessibilityView="Raw"
+                        CenterPoint="7,7,0"
                         FontFamily="{ThemeResource SymbolThemeFontFamily}"
                         FontSize="14"
-                        Glyph="&#xE721;" />
-                </Button>
+                        Glyph="&#xE90C;">
+                        <FontIcon.ScaleTransition>
+                            <Vector3Transition Duration="0:0:0.14" />
+                        </FontIcon.ScaleTransition>
+                    </FontIcon>
+                </ToggleButton>
+
+                <ToggleButton
+                    x:Name="TopInspectorButton"
+                    Grid.Column="5"
+                    Width="32"
+                    Height="32"
+                    Padding="0"
+                    VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="TopInspectorButton"
+                    AutomationProperties.Name="详细信息窗格"
+                    Click="TopInspectorButton_Click"
+                    Style="{StaticResource ModeToggleStyle}"
+                    ToolTipService.ToolTip="详细信息窗格 (Ctrl+I)">
+                    <FontIcon
+                        x:Name="TopInspectorIcon"
+                        AutomationProperties.AccessibilityView="Raw"
+                        CenterPoint="7,7,0"
+                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                        FontSize="14"
+                        Glyph="&#xE90D;">
+                        <FontIcon.ScaleTransition>
+                            <Vector3Transition Duration="0:0:0.14" />
+                        </FontIcon.ScaleTransition>
+                    </FontIcon>
+                </ToggleButton>
             </Grid>
         </Border>
 
@@ -836,30 +1379,110 @@
                 <Grid x:Name="Sidebar" Background="Transparent">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
                     <Border
                         x:Name="SidebarOverlayBackdrop"
-                        Grid.RowSpan="2"
-                        Background="{ThemeResource ReaderChromeLayerBrush}"
-                        BorderBrush="{ThemeResource ReaderHairlineBrush}"
+                        Grid.RowSpan="3"
+                        Background="{ThemeResource AcrylicBackgroundFillColorBaseBrush}"
+                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                         BorderThickness="0,0,1,0"
                         IsHitTestVisible="False"
                         Visibility="Collapsed" />
 
-                    <TextBlock
-                        x:Name="OutlineCountText"
-                        Margin="14,8,12,4"
-                        FontSize="11"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Visibility="Collapsed" />
+                    <!-- Row 0: Native Navigation Pane Header -->
+                    <Grid
+                        Grid.Row="0"
+                        Padding="16,12,12,4"
+                        ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            x:Name="SidebarHeaderTitleText"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="导航" />
+                        <TextBlock
+                            x:Name="OutlineCountText"
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="Collapsed">
+                            <TextBlock.OpacityTransition>
+                                <ScalarTransition Duration="0:0:0.16" />
+                            </TextBlock.OpacityTransition>
+                        </TextBlock>
+                        <Button
+                            x:Name="SidebarCloseButton"
+                            Grid.Column="2"
+                            Width="32"
+                            Height="32"
+                            Padding="0"
+                            AutomationProperties.AutomationId="SidebarCloseButton"
+                            AutomationProperties.Name="关闭导航窗格"
+                            Click="SidebarCloseButton_Click"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            ToolTipService.ToolTip="关闭导航窗格 (Ctrl+Alt+1)">
+                            <FontIcon
+                                AutomationProperties.AccessibilityView="Raw"
+                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                FontSize="11"
+                                Glyph="&#xE711;" />
+                        </Button>
+                    </Grid>
 
-                    <Grid Grid.Row="1" Margin="0,4,4,0">
+                    <!-- Row 1: Native WinUI SelectorBar -->
+                    <Border
+                        Grid.Row="1"
+                        Padding="8,0,8,4"
+                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                        BorderThickness="0,0,0,1">
+                        <SelectorBar
+                            x:Name="SidebarSelectorBar"
+                            AutomationProperties.AutomationId="SidebarSelectorBar"
+                            AutomationProperties.Name="导航窗格分区"
+                            SelectionChanged="SidebarSelectorBar_SelectionChanged">
+                            <SelectorBarItem
+                                x:Name="SidebarTabThumbnailsItem"
+                                Padding="8,4"
+                                AutomationProperties.AutomationId="SidebarTabThumbnails"
+                                Tag="thumbnails"
+                                Text="缩略图" />
+                            <SelectorBarItem
+                                x:Name="SidebarTabOutlineItem"
+                                Padding="8,4"
+                                AutomationProperties.AutomationId="SidebarTabOutline"
+                                IsSelected="True"
+                                Tag="outline"
+                                Text="目录" />
+                            <SelectorBarItem
+                                x:Name="SidebarTabAnnotationsItem"
+                                Padding="8,4"
+                                AutomationProperties.AutomationId="SidebarTabAnnotations"
+                                Tag="annotations"
+                                Text="批注" />
+                            <SelectorBarItem
+                                x:Name="SidebarTabSearchItem"
+                                Padding="8,4"
+                                AutomationProperties.AutomationId="SidebarTabSearch"
+                                Tag="search"
+                                Text="搜索" />
+                        </SelectorBar>
+                    </Border>
+
+                    <Grid x:Name="SidebarContentHost" Grid.Row="2" Margin="0,4,4,0">
                         <Grid x:Name="OutlinePanel">
                             <TreeView
                                 x:Name="OutlineTree"
-                                Margin="4,0,2,12"
+                                Margin="4,0,4,12"
+                                AutomationProperties.Name="文档目录"
                                 CanDragItems="False"
                                 CanReorderItems="False"
                                 SelectionMode="Single" />
@@ -870,12 +1493,12 @@
                                 VerticalAlignment="Center"
                                 Visibility="Collapsed">
                                 <FontIcon
-                                    FontSize="26"
-                                    Foreground="{ThemeResource ReaderCaptionBrush}"
-                                    Glyph="&#xE7C3;" />
+                                    FontSize="24"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    AutomationProperties.AccessibilityView="Raw" Glyph="&#xE7C3;" />
                                 <TextBlock
-                                    FontSize="12"
-                                    Foreground="{ThemeResource ReaderCaptionBrush}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
                                     Text="此文档没有目录" />
                             </StackPanel>
                         </Grid>
@@ -887,11 +1510,12 @@
                                 ViewChanged="ThumbnailScroller_ViewChanged">
                                 <ItemsRepeater
                                     x:Name="ThumbnailRepeater"
-                                    Margin="10,4,10,16"
+                                    Margin="12,4,12,16"
+                                    AutomationProperties.Name="页面缩略图列表"
                                     HorizontalAlignment="Center"
                                     ItemTemplate="{StaticResource ThumbnailItemTemplate}">
                                     <ItemsRepeater.Layout>
-                                        <StackLayout Spacing="10" />
+                                        <StackLayout Spacing="8" />
                                     </ItemsRepeater.Layout>
                                 </ItemsRepeater>
                             </ScrollViewer>
@@ -902,37 +1526,45 @@
                                 VerticalAlignment="Center"
                                 Visibility="Collapsed">
                                 <FontIcon
-                                    FontSize="26"
-                                    Foreground="{ThemeResource ReaderCaptionBrush}"
-                                    Glyph="&#xE8B9;" />
+                                    FontSize="24"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    AutomationProperties.AccessibilityView="Raw" Glyph="&#xE8B9;" />
                                 <TextBlock
-                                    FontSize="12"
-                                    Foreground="{ThemeResource ReaderCaptionBrush}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
                                     Text="未打开文档" />
                             </StackPanel>
                         </Grid>
                         <Grid x:Name="AnnotationsPanel" Visibility="Collapsed">
                             <ListView
                                 x:Name="AnnotationsList"
-                                Margin="6,0,6,12"
+                                Margin="8,0,8,12"
+                                AutomationProperties.Name="文档批注列表"
                                 IsItemClickEnabled="True"
                                 ItemClick="AnnotationsList_ItemClick"
                                 ItemTemplate="{StaticResource AnnotationListItemTemplate}"
                                 RightTapped="AnnotationsList_RightTapped"
-                                SelectionMode="Single" />
+                                SelectionMode="Single">
+                                <ListView.ItemContainerTransitions>
+                                    <TransitionCollection>
+                                        <AddDeleteThemeTransition />
+                                        <RepositionThemeTransition />
+                                    </TransitionCollection>
+                                </ListView.ItemContainerTransitions>
+                            </ListView>
                             <StackPanel
                                 x:Name="AnnotationsEmptyPanel"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
                                 Spacing="8">
                                 <FontIcon
-                                    FontSize="26"
-                                    Foreground="{ThemeResource ReaderCaptionBrush}"
-                                    Glyph="&#xE7C6;" />
+                                    FontSize="24"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    AutomationProperties.AccessibilityView="Raw" Glyph="&#xE7C6;" />
                                 <TextBlock
                                     x:Name="AnnotationsEmptyText"
-                                    FontSize="12"
-                                    Foreground="{ThemeResource ReaderCaptionBrush}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
                                     Text="此文档暂无批注"
                                     TextAlignment="Center"
                                     TextWrapping="Wrap" />
@@ -944,56 +1576,22 @@
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
                             <Border
-                                Padding="10,6,10,8"
-                                BorderBrush="{ThemeResource ReaderHairlineBrush}"
+                                Padding="12,8,12,8"
+                                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                                 BorderThickness="0,0,0,1">
-                                <StackPanel Spacing="6">
-                                    <Grid ColumnSpacing="4">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox
-                                            x:Name="SidebarSearchBox"
-                                            Height="30"
-                                            Padding="8,4"
-                                            VerticalContentAlignment="Center"
-                                            KeyDown="SidebarSearchBox_KeyDown"
-                                            PlaceholderText="在文字矢量 PDF 中查找…"
-                                            TextChanged="SidebarSearchBox_TextChanged" />
-                                        <Button
-                                            x:Name="SidebarSearchClearButton"
-                                            Grid.Column="1"
-                                            Width="28"
-                                            Height="30"
-                                            Padding="0"
-                                            AutomationProperties.Name="清除搜索内容"
-                                            Click="SearchClearButton_Click"
-                                            Style="{StaticResource ToolbarButtonStyle}"
-                                            ToolTipService.ToolTip="清除搜索内容"
-                                            Visibility="Collapsed">
-                                            <FontIcon
-                                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                                                FontSize="11"
-                                                Glyph="&#xE894;" />
-                                        </Button>
-                                        <Button
-                                            x:Name="SidebarSearchCloseButton"
-                                            Grid.Column="2"
-                                            Width="28"
-                                            Height="30"
-                                            Padding="0"
-                                            AutomationProperties.Name="退出搜索"
-                                            Click="SearchCloseButton_Click"
-                                            Style="{StaticResource ToolbarButtonStyle}"
-                                            ToolTipService.ToolTip="退出搜索 (Esc)">
-                                            <FontIcon
-                                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                                                FontSize="11"
-                                                Glyph="&#xE711;" />
-                                        </Button>
-                                    </Grid>
+                                <StackPanel Spacing="8">
+                                    <AutoSuggestBox
+                                        x:Name="SidebarSearchBox"
+                                        AutomationProperties.AutomationId="SidebarSearchBox"
+                                        AutomationProperties.Name="在文档中查找"
+                                        KeyDown="SidebarSearchBox_KeyDown"
+                                        PlaceholderText="在文字矢量 PDF 中查找…"
+                                        QuerySubmitted="SidebarSearchBox_QuerySubmitted"
+                                        TextChanged="SidebarSearchBox_TextChanged">
+                                        <AutoSuggestBox.QueryIcon>
+                                            <SymbolIcon Symbol="Find" />
+                                        </AutoSuggestBox.QueryIcon>
+                                    </AutoSuggestBox>
                                     <Grid ColumnSpacing="4">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
@@ -1003,12 +1601,14 @@
                                         <StackPanel Orientation="Horizontal" Spacing="4">
                                             <ToggleButton
                                                 x:Name="SidebarMatchCaseToggle"
+                                                AutomationProperties.Name="区分大小写"
                                                 Click="SearchMatchCaseToggle_Click"
                                                 Content="Aa"
                                                 Style="{StaticResource SearchOptionToggleStyle}"
                                                 ToolTipService.ToolTip="区分大小写" />
                                             <ToggleButton
                                                 x:Name="SidebarWholeWordToggle"
+                                                AutomationProperties.Name="全词匹配"
                                                 Click="SearchWholeWordToggle_Click"
                                                 Content="全词"
                                                 Style="{StaticResource SearchOptionToggleStyle}"
@@ -1020,31 +1620,40 @@
                                             Margin="4,0"
                                             HorizontalAlignment="Right"
                                             VerticalAlignment="Center"
-                                            FontSize="11"
-                                            Foreground="{ThemeResource ReaderCaptionBrush}" />
+                                            AutomationProperties.LiveSetting="Polite"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Style="{StaticResource CaptionTextBlockStyle}" />
                                         <StackPanel
                                             Grid.Column="2"
                                             Orientation="Horizontal"
-                                            Spacing="2">
+                                            Spacing="4">
                                             <Button
                                                 x:Name="SidebarSearchPrevButton"
-                                                Width="26"
-                                                Height="26"
+                                                Width="28"
+                                                Height="28"
                                                 Padding="0"
+                                                AutomationProperties.Name="上一个匹配"
                                                 Click="SearchPrevButton_Click"
                                                 Style="{StaticResource ToolbarButtonStyle}"
                                                 ToolTipService.ToolTip="上一个匹配 (Shift+F3)">
-                                                <FontIcon FontSize="11" Glyph="&#xE70E;" />
+                                                <FontIcon
+                                                    AutomationProperties.AccessibilityView="Raw"
+                                                    FontSize="11"
+                                                    Glyph="&#xE70E;" />
                                             </Button>
                                             <Button
                                                 x:Name="SidebarSearchNextButton"
-                                                Width="26"
-                                                Height="26"
+                                                Width="28"
+                                                Height="28"
                                                 Padding="0"
+                                                AutomationProperties.Name="下一个匹配"
                                                 Click="SearchNextButton_Click"
                                                 Style="{StaticResource ToolbarButtonStyle}"
                                                 ToolTipService.ToolTip="下一个匹配 (F3)">
-                                                <FontIcon FontSize="11" Glyph="&#xE70D;" />
+                                                <FontIcon
+                                                    AutomationProperties.AccessibilityView="Raw"
+                                                    FontSize="11"
+                                                    Glyph="&#xE70D;" />
                                             </Button>
                                         </StackPanel>
                                     </Grid>
@@ -1053,25 +1662,33 @@
                             <Grid Grid.Row="1">
                                 <ListView
                                     x:Name="SearchResultsList"
-                                    Margin="6,2,6,12"
+                                    Margin="8,4,8,12"
+                                    AutomationProperties.Name="全文搜索结果列表"
                                     IsItemClickEnabled="True"
                                     ItemClick="SearchResultsList_ItemClick"
                                     ItemTemplate="{StaticResource SearchResultItemTemplate}"
-                                    SelectionMode="Single" />
+                                    SelectionMode="Single">
+                                    <ListView.ItemContainerTransitions>
+                                        <TransitionCollection>
+                                            <EntranceThemeTransition IsStaggeringEnabled="True" />
+                                            <RepositionThemeTransition />
+                                        </TransitionCollection>
+                                    </ListView.ItemContainerTransitions>
+                                </ListView>
                                 <StackPanel
                                     x:Name="SearchEmptyPanel"
-                                    Margin="18,0"
+                                    Margin="16,0"
                                     HorizontalAlignment="Center"
                                     Spacing="8"
                                     VerticalAlignment="Center">
                                     <FontIcon
-                                        FontSize="26"
-                                        Foreground="{ThemeResource ReaderCaptionBrush}"
-                                        Glyph="&#xE721;" />
+                                        FontSize="24"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        AutomationProperties.AccessibilityView="Raw" Glyph="&#xE721;" />
                                     <TextBlock
                                         x:Name="SearchEmptyText"
-                                        FontSize="12"
-                                        Foreground="{ThemeResource ReaderCaptionBrush}"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
                                         Text="输入关键词或按 Ctrl+F 搜索文档"
                                         TextAlignment="Center"
                                         TextWrapping="Wrap" />
@@ -1082,10 +1699,10 @@
 
                     <controls:SidebarResizeGrip
                         x:Name="SidebarResizer"
-                        Grid.RowSpan="2"
+                        Grid.RowSpan="3"
                         Width="7"
                         HorizontalAlignment="Right"
-                        AutomationProperties.Name="调整侧边栏宽度"
+                        AutomationProperties.Name="调整导航窗格宽度"
                         Background="Transparent"
                         DoubleTapped="SidebarResizer_DoubleTapped"
                         PointerCaptureLost="SidebarResizer_PointerCaptureLost"
@@ -1101,29 +1718,54 @@
                             Margin="0,10,1,10"
                             HorizontalAlignment="Right"
                             Background="{ThemeResource AccentFillColorDefaultBrush}"
-                            CornerRadius="1"
+                            CenterPoint="2,0,0"
+                            CornerRadius="1.5"
                             IsHitTestVisible="False"
-                            Opacity="0" />
+                            Opacity="0">
+                            <Border.OpacityTransition>
+                                <ScalarTransition Duration="0:0:0.16" />
+                            </Border.OpacityTransition>
+                            <Border.ScaleTransition>
+                                <Vector3Transition Duration="0:0:0.16" />
+                            </Border.ScaleTransition>
+                        </Border>
                     </controls:SidebarResizeGrip>
                 </Grid>
             </SplitView.Pane>
 
             <SplitView.Content>
-                <!-- Flush Notepad-style opaque content surface -->
+                <Grid x:Name="WorkspaceBody" Background="Transparent">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                <!-- Layered WinUI Gallery / Notepad opaque content surface -->
                 <Border
                     x:Name="StageFrame"
+                    Grid.Column="0"
                     Background="{ThemeResource ReaderBackdropBrush}"
                     BorderBrush="{ThemeResource ReaderHairlineBrush}"
                     BorderThickness="1,1,0,0"
-                    CornerRadius="0">
+                    CornerRadius="8,0,0,0">
+                    <Border.BackgroundTransition>
+                        <BrushTransition Duration="0:0:0.22" />
+                    </Border.BackgroundTransition>
                     <Grid
                         x:Name="Stage"
                         Background="Transparent"
+                        CornerRadius="8,0,0,0"
                         SizeChanged="Stage_SizeChanged">
+
+                <Grid
+                    x:Name="StageShadowReceiver"
+                    Background="Transparent"
+                    IsHitTestVisible="False" />
 
                 <ScrollViewer
                     x:Name="ContinuousScroller"
                     HorizontalAnchorRatio="0.5"
+                    IsTabStop="False"
                     HorizontalScrollBarVisibility="Auto"
                     HorizontalScrollMode="Enabled"
                     MaxZoomFactor="4.0"
@@ -1143,7 +1785,7 @@
                             HorizontalAlignment="Center"
                             ItemTemplate="{StaticResource PdfPageTemplate}">
                             <ItemsRepeater.Layout>
-                                <StackLayout Spacing="18" />
+                                <StackLayout Spacing="16" />
                             </ItemsRepeater.Layout>
                         </ItemsRepeater>
                         <ItemsRepeater
@@ -1153,7 +1795,7 @@
                             ItemTemplate="{StaticResource PdfSpreadTemplate}"
                             Visibility="Collapsed">
                             <ItemsRepeater.Layout>
-                                <StackLayout Spacing="18" />
+                                <StackLayout Spacing="16" />
                             </ItemsRepeater.Layout>
                         </ItemsRepeater>
                     </Grid>
@@ -1167,6 +1809,7 @@
                     <ScrollViewer
                         x:Name="PagedScroller"
                         HorizontalAnchorRatio="0.5"
+                        IsTabStop="False"
                         HorizontalScrollBarVisibility="Auto"
                         HorizontalScrollMode="Enabled"
                         MaxZoomFactor="4.0"
@@ -1181,10 +1824,14 @@
                             Background="Transparent"
                             PointerWheelChanged="ScrollerContent_PointerWheelChanged">
                             <Grid
+                                x:Name="PagedShadowReceiver"
+                                Background="Transparent"
+                                IsHitTestVisible="False" />
+                            <Grid
                                 x:Name="SpreadHost"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
-                                ColumnSpacing="20">
+                                ColumnSpacing="16">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
@@ -1192,11 +1839,11 @@
                                 <Border
                                     x:Name="LeftPageBorder"
                                     Background="{ThemeResource PagePlaceholderBrush}"
-                                    CornerRadius="3"
-                                    Translation="0,0,26"
+                                    CornerRadius="2"
+                                    Translation="0,0,16"
                                     VerticalAlignment="Center">
                                     <Border.Shadow>
-                                        <ThemeShadow />
+                                        <ThemeShadow x:Name="LeftPageShadow" />
                                     </Border.Shadow>
                                     <controls:PdfPageSurface x:Name="LeftPageSurface" />
                                 </Border>
@@ -1204,12 +1851,12 @@
                                     x:Name="RightPageBorder"
                                     Grid.Column="1"
                                     Background="{ThemeResource PagePlaceholderBrush}"
-                                    CornerRadius="3"
-                                    Translation="0,0,26"
+                                    CornerRadius="2"
+                                    Translation="0,0,16"
                                     VerticalAlignment="Center"
                                     Visibility="Collapsed">
                                     <Border.Shadow>
-                                        <ThemeShadow />
+                                        <ThemeShadow x:Name="RightPageShadow" />
                                     </Border.Shadow>
                                     <controls:PdfPageSurface x:Name="RightPageSurface" />
                                 </Border>
@@ -1220,42 +1867,73 @@
                     <Button
                         x:Name="PagedPrevButton"
                         HorizontalAlignment="Left"
+                        AutomationProperties.Name="上一页"
                         Margin="20,0,0,0"
                         VerticalAlignment="Center"
+                        CenterPoint="18,18,0"
                         Click="PagedPrevButton_Click"
+                        PointerEntered="PagerFloatingButton_PointerEntered"
+                        PointerExited="PagerFloatingButton_PointerExited"
                         Style="{StaticResource PagerButtonStyle}"
                         ToolTipService.ToolTip="上一页 (Alt+↑)">
-                        <FontIcon FontSize="12" Glyph="&#xE76B;" />
+                        <Button.OpacityTransition>
+                            <ScalarTransition Duration="0:0:0.16" />
+                        </Button.OpacityTransition>
+                        <Button.ScaleTransition>
+                            <Vector3Transition Duration="0:0:0.14" />
+                        </Button.ScaleTransition>
+                        <FontIcon
+                            AutomationProperties.AccessibilityView="Raw"
+                            FontSize="12"
+                            Glyph="&#xE76B;" />
                     </Button>
                     <Button
                         x:Name="PagedNextButton"
                         HorizontalAlignment="Right"
+                        AutomationProperties.Name="下一页"
                         Margin="0,0,20,0"
                         VerticalAlignment="Center"
+                        CenterPoint="18,18,0"
                         Click="PagedNextButton_Click"
+                        PointerEntered="PagerFloatingButton_PointerEntered"
+                        PointerExited="PagerFloatingButton_PointerExited"
                         Style="{StaticResource PagerButtonStyle}"
                         ToolTipService.ToolTip="下一页 (Alt+↓)">
-                        <FontIcon FontSize="12" Glyph="&#xE76C;" />
+                        <Button.OpacityTransition>
+                            <ScalarTransition Duration="0:0:0.16" />
+                        </Button.OpacityTransition>
+                        <Button.ScaleTransition>
+                            <Vector3Transition Duration="0:0:0.14" />
+                        </Button.ScaleTransition>
+                        <FontIcon
+                            AutomationProperties.AccessibilityView="Raw"
+                            FontSize="12"
+                            Glyph="&#xE76C;" />
                     </Button>
                 </Grid>
 
                 <Grid x:Name="EmptyState" Background="Transparent">
                     <StackPanel
                         HorizontalAlignment="Center"
-                        Spacing="10"
+                        Spacing="12"
                         VerticalAlignment="Center">
+                        <StackPanel.ChildrenTransitions>
+                            <TransitionCollection>
+                                <EntranceThemeTransition FromVerticalOffset="14" IsStaggeringEnabled="True" />
+                            </TransitionCollection>
+                        </StackPanel.ChildrenTransitions>
                         <FontIcon
-                            FontSize="42"
-                            Foreground="{ThemeResource ReaderCaptionBrush}"
-                            Glyph="&#xE8E5;" />
+                            FontSize="40"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            AutomationProperties.AccessibilityView="Raw" Glyph="&#xE8E5;" />
                         <TextBlock
                             HorizontalAlignment="Center"
-                            FontSize="20"
-                            FontWeight="SemiBold"
+                            Style="{StaticResource SubtitleTextBlockStyle}"
                             Text="打开一个 PDF 开始阅读" />
                         <TextBlock
                             HorizontalAlignment="Center"
-                            Foreground="{ThemeResource ReaderCaptionBrush}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource BodyTextBlockStyle}"
                             Text="支持单页、双页对开与连续滚动，自动适配系统主题" />
                         <Button
                             Margin="0,8,0,0"
@@ -1268,69 +1946,764 @@
 
                 <Grid
                     x:Name="BusyOverlay"
-                    Background="#A0101014"
-                    Visibility="Collapsed">
-                    <StackPanel
+                    Background="{ThemeResource SmokeFillColorDefaultBrush}"
+                    IsHitTestVisible="False"
+                    Opacity="0">
+                    <Grid.OpacityTransition>
+                        <ScalarTransition Duration="0:0:0.16" />
+                    </Grid.OpacityTransition>
+                    <Border
+                        Padding="24,20"
                         HorizontalAlignment="Center"
-                        Spacing="12"
-                        VerticalAlignment="Center">
-                        <ProgressRing
-                            Width="32"
-                            Height="32"
-                            IsActive="True" />
-                        <TextBlock
-                            x:Name="BusyText"
-                            Foreground="White"
-                            Text="正在打开文档…" />
-                    </StackPanel>
+                        VerticalAlignment="Center"
+                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                        BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{ThemeResource OverlayCornerRadius}">
+                        <StackPanel
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Spacing="12">
+                            <ProgressRing
+                                x:Name="BusyProgressRing"
+                                Width="32"
+                                Height="32"
+                                IsActive="False" />
+                            <TextBlock
+                                x:Name="BusyText"
+                                HorizontalAlignment="Center"
+                                Style="{StaticResource BodyTextBlockStyle}"
+                                Text="正在打开文档…" />
+                        </StackPanel>
+                    </Border>
                 </Grid>
 
                 <Border
                     x:Name="AnnotationModeBanner"
                     Margin="0,12,0,0"
-                    Padding="12,5"
+                    Padding="12,8"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Top"
                     Background="{ThemeResource ReaderCardBrush}"
-                    BorderBrush="{ThemeResource ReaderHairlineBrush}"
+                    BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
                     BorderThickness="1"
-                    CornerRadius="16"
-                    Translation="0,0,28"
-                    Visibility="Collapsed">
+                    CornerRadius="{ThemeResource OverlayCornerRadius}"
+                    IsHitTestVisible="False"
+                    Opacity="0"
+                    Translation="0,-12,32">
+                    <Border.OpacityTransition>
+                        <ScalarTransition Duration="0:0:0.18" />
+                    </Border.OpacityTransition>
+                    <Border.TranslationTransition>
+                        <Vector3Transition Duration="0:0:0.22" />
+                    </Border.TranslationTransition>
                     <Border.Shadow>
-                        <ThemeShadow />
+                        <ThemeShadow x:Name="BannerShadow" />
                     </Border.Shadow>
-                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <StackPanel
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal"
+                        Spacing="8">
                         <Border
                             x:Name="AnnotationModeDot"
-                            Width="10"
-                            Height="10"
-                            CornerRadius="5"
-                            Background="#FACC15" />
+                            Width="8"
+                            Height="8"
+                            VerticalAlignment="Center"
+                            AutomationProperties.AccessibilityView="Raw"
+                            Background="#FACC15"
+                            CornerRadius="4">
+                            <Border.BackgroundTransition>
+                                <BrushTransition Duration="0:0:0.18" />
+                            </Border.BackgroundTransition>
+                        </Border>
                         <TextBlock
                             x:Name="AnnotationModeText"
                             VerticalAlignment="Center"
-                            FontSize="12"
+                            Style="{StaticResource CaptionTextBlockStyle}"
                             Text="批注模式" />
                         <Button
-                            Height="24"
-                            Padding="8,2"
+                            x:Name="ExitAnnotationModeButton"
+                            MinWidth="0"
+                            MinHeight="0"
+                            Padding="8,4"
+                            AutomationProperties.Name="退出连续标注模式"
                             Click="ExitAnnotationModeButton_Click"
-                            CornerRadius="12"
-                            FontSize="11"
-                            Content="退出 (Esc)" />
+                            CornerRadius="{ThemeResource ControlCornerRadius}"
+                            IsEnabled="False"
+                            IsTabStop="False"
+                            Style="{StaticResource SubtleButtonStyle}">
+                            <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="退出 (Esc)" />
+                        </Button>
                     </StackPanel>
                 </Border>
 
                 <InfoBar
                     x:Name="ErrorBar"
-                    Margin="20,14,20,0"
+                    Margin="20,16,20,0"
                     HorizontalAlignment="Stretch"
                     VerticalAlignment="Top"
                     IsOpen="False"
                     Severity="Warning" />
                     </Grid>
                 </Border>
+
+                <!-- Non-modal Right Details / Inspector Pane (Windows 11 Fluent) -->
+                <Grid
+                    x:Name="InspectorPane"
+                    Grid.Column="1"
+                    Width="300"
+                    Background="Transparent"
+                    Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border
+                        x:Name="InspectorOverlayBackdrop"
+                        Grid.RowSpan="3"
+                        Background="{ThemeResource AcrylicBackgroundFillColorBaseBrush}"
+                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                        BorderThickness="1,0,0,0"
+                        IsHitTestVisible="False"
+                        Visibility="Collapsed" />
+
+                    <!-- Row 0: Native Pane Header -->
+                    <Grid
+                        Grid.Row="0"
+                        Padding="16,12,12,4"
+                        ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            x:Name="InspectorHeaderTitleText"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="详细信息" />
+                        <Button
+                            x:Name="InspectorCloseButton"
+                            Grid.Column="1"
+                            Width="32"
+                            Height="32"
+                            Padding="0"
+                            AutomationProperties.AutomationId="InspectorCloseButton"
+                            AutomationProperties.Name="关闭详细信息窗格"
+                            Click="InspectorCloseButton_Click"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            ToolTipService.ToolTip="关闭 (Ctrl+I)">
+                            <FontIcon
+                                AutomationProperties.AccessibilityView="Raw"
+                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                FontSize="11"
+                                Glyph="&#xE711;" />
+                        </Button>
+                    </Grid>
+
+                    <!-- Row 1: Native WinUI SelectorBar -->
+                    <Border
+                        Grid.Row="1"
+                        Padding="8,0,8,4"
+                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                        BorderThickness="0,0,0,1">
+                        <SelectorBar
+                            x:Name="InspectorSelectorBar"
+                            AutomationProperties.AutomationId="InspectorSelectorBar"
+                            AutomationProperties.Name="详细信息分区"
+                            SelectionChanged="InspectorSelectorBar_SelectionChanged">
+                            <SelectorBarItem
+                                x:Name="InspectorTabGeneralItem"
+                                AutomationProperties.AutomationId="InspectorTabGeneral"
+                                IsSelected="True"
+                                Tag="0"
+                                Text="常规" />
+                            <SelectorBarItem
+                                x:Name="InspectorTabSecurityItem"
+                                AutomationProperties.AutomationId="InspectorTabSecurity"
+                                Tag="1"
+                                Text="安全" />
+                            <SelectorBarItem
+                                x:Name="InspectorTabLayoutItem"
+                                AutomationProperties.AutomationId="InspectorTabLayout"
+                                Tag="2"
+                                Text="版式" />
+                        </SelectorBar>
+                    </Border>
+
+                    <!-- Row 2: Content Host -->
+                    <Grid Grid.Row="2">
+                        <StackPanel
+                            x:Name="InspectorEmptyPanel"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Spacing="8">
+                            <FontIcon
+                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                FontSize="24"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                AutomationProperties.AccessibilityView="Raw" Glyph="&#xE946;" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="未打开文档" />
+                        </StackPanel>
+
+                        <ScrollViewer
+                            x:Name="InspectorContentScroller"
+                            HorizontalScrollBarVisibility="Disabled"
+                            VerticalScrollBarVisibility="Auto"
+                            Visibility="Collapsed">
+                            <Grid Padding="16,12,16,20">
+                                <!-- Tab 0: 常规 -->
+                                <StackPanel x:Name="InspectorGeneralPanel" Spacing="16">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon
+                                            Margin="0,2,0,0"
+                                            VerticalAlignment="Top"
+                                            FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                            FontSize="20"
+                                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                            AutomationProperties.AccessibilityView="Raw" Glyph="&#xE8A5;" />
+                                        <StackPanel Grid.Column="1" Spacing="2">
+                                            <TextBlock
+                                                x:Name="InspectorFileNameText"
+                                                IsTextSelectionEnabled="True"
+                                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                                TextWrapping="Wrap" />
+                                            <TextBlock
+                                                x:Name="InspectorDocSubtitleText"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                                    <StackPanel Spacing="8">
+                                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="基本属性" />
+
+                                        <Grid x:Name="InspectorRowTitle" ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="标题" />
+                                            <TextBlock
+                                                x:Name="InspectorValTitle"
+                                                Grid.Column="1"
+                                                IsTextSelectionEnabled="True"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+
+                                        <Grid x:Name="InspectorRowAuthor" ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="作者" />
+                                            <TextBlock
+                                                x:Name="InspectorValAuthor"
+                                                Grid.Column="1"
+                                                IsTextSelectionEnabled="True"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+
+                                        <Grid x:Name="InspectorRowSubject" ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="主题" />
+                                            <TextBlock
+                                                x:Name="InspectorValSubject"
+                                                Grid.Column="1"
+                                                IsTextSelectionEnabled="True"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+
+                                        <Grid x:Name="InspectorRowKeywords" ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="关键词" />
+                                            <TextBlock
+                                                x:Name="InspectorValKeywords"
+                                                Grid.Column="1"
+                                                IsTextSelectionEnabled="True"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="PDF 版本" />
+                                            <TextBlock
+                                                x:Name="InspectorValPdfVersion"
+                                                Grid.Column="1"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="总页数" />
+                                            <TextBlock
+                                                x:Name="InspectorValPageCount"
+                                                Grid.Column="1"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="页面尺寸" />
+                                            <TextBlock
+                                                x:Name="InspectorValPageSize"
+                                                Grid.Column="1"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="目录书签" />
+                                            <TextBlock
+                                                x:Name="InspectorValOutline"
+                                                Grid.Column="1"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="文档批注" />
+                                            <StackPanel Grid.Column="1" Spacing="2">
+                                                <TextBlock
+                                                    x:Name="InspectorValAnnotations"
+                                                    Style="{StaticResource InspectorValueTextStyle}" />
+                                                <HyperlinkButton
+                                                    x:Name="InspectorOpenAnnotationsPaneLink"
+                                                    Margin="-6,-2,0,-2"
+                                                    Padding="6,2"
+                                                    AutomationProperties.AutomationId="InspectorOpenAnnotationsPaneLink"
+                                                    Click="InspectorOpenAnnotationsPaneLink_Click"
+                                                    Content="在批注窗格中查看"
+                                                    FontSize="12"
+                                                    Visibility="Collapsed" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid x:Name="InspectorRowCreated" ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="创建日期" />
+                                            <TextBlock
+                                                x:Name="InspectorValCreated"
+                                                Grid.Column="1"
+                                                IsTextSelectionEnabled="True"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+
+                                        <Grid x:Name="InspectorRowModified" ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="修改日期" />
+                                            <TextBlock
+                                                x:Name="InspectorValModified"
+                                                Grid.Column="1"
+                                                IsTextSelectionEnabled="True"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                                    <StackPanel Spacing="8">
+                                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="文件位置" />
+
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="所在目录" />
+                                            <TextBlock
+                                                x:Name="InspectorValDirectory"
+                                                Grid.Column="1"
+                                                IsTextSelectionEnabled="True"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+
+                                        <Grid x:Name="InspectorRowLocalMod" ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="本地修改" />
+                                            <TextBlock
+                                                x:Name="InspectorValLocalMod"
+                                                Grid.Column="1"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+
+                                        <StackPanel
+                                            Margin="0,2,0,0"
+                                            Orientation="Horizontal"
+                                            Spacing="4">
+                                            <Button
+                                                x:Name="InspectorCopyPathButton"
+                                                Padding="10,4"
+                                                AutomationProperties.AutomationId="InspectorCopyPathButton"
+                                                AutomationProperties.Name="复制路径"
+                                                Click="InspectorCopyPathButton_Click">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon
+                                                        x:Name="InspectorCopyPathIcon"
+                                                        AutomationProperties.AccessibilityView="Raw"
+                                                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                                        FontSize="12"
+                                                        Glyph="&#xE8C8;" />
+                                                    <TextBlock
+                                                        x:Name="InspectorCopyPathLabel"
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        Text="复制路径" />
+                                                </StackPanel>
+                                            </Button>
+                                            <HyperlinkButton
+                                                x:Name="InspectorRevealLink"
+                                                Padding="6,4"
+                                                AutomationProperties.AutomationId="InspectorRevealInExplorerLink"
+                                                Click="MenuFileRevealInExplorer_Click"
+                                                Content="在文件资源管理器中显示"
+                                                FontSize="12" />
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <Expander
+                                        Padding="12,8,12,12"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        Header="制作与来源"
+                                        IsExpanded="False">
+                                        <StackPanel Spacing="8">
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="内容创作者" />
+                                                <TextBlock
+                                                    x:Name="InspectorValCreator"
+                                                    Grid.Column="1"
+                                                    IsTextSelectionEnabled="True"
+                                                    Style="{StaticResource InspectorValueTextStyle}" />
+                                            </Grid>
+
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="制作程序" />
+                                                <TextBlock
+                                                    x:Name="InspectorValProducer"
+                                                    Grid.Column="1"
+                                                    IsTextSelectionEnabled="True"
+                                                    Style="{StaticResource InspectorValueTextStyle}" />
+                                            </Grid>
+
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="完整路径" />
+                                                <TextBlock
+                                                    x:Name="InspectorValFullPath"
+                                                    Grid.Column="1"
+                                                    IsTextSelectionEnabled="True"
+                                                    Style="{StaticResource InspectorValueTextStyle}" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </Expander>
+                                </StackPanel>
+
+                                <!-- Tab 1: 安全 -->
+                                <StackPanel
+                                    x:Name="InspectorSecurityPanel"
+                                    Spacing="16"
+                                    Visibility="Collapsed">
+                                    <StackPanel Spacing="8">
+                                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="文档保护" />
+
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon
+                                                x:Name="InspectorSecurityStatusIcon"
+                                                VerticalAlignment="Center"
+                                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                                FontSize="14"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                AutomationProperties.AccessibilityView="Raw" Glyph="&#xE785;" />
+                                            <TextBlock
+                                                x:Name="InspectorSecuritySummaryText"
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource BodyTextBlockStyle}"
+                                                Text="此文档未加密" />
+                                        </StackPanel>
+
+                                        <Border
+                                            Height="1"
+                                            Margin="0,2,0,2"
+                                            Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="加密状态" />
+                                            <TextBlock
+                                                x:Name="InspectorValEncrypted"
+                                                Grid.Column="1"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="安全方案" />
+                                            <TextBlock
+                                                x:Name="InspectorValCipher"
+                                                Grid.Column="1"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <Expander
+                                        Padding="12,8,12,12"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        Header="操作权限明细"
+                                        IsExpanded="True">
+                                        <StackPanel Spacing="8">
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="112" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="打印文档" />
+                                                <TextBlock
+                                                    x:Name="InspectorValPermPrint"
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource InspectorValueTextStyle}" />
+                                            </Grid>
+
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="112" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="复制文本与图形" />
+                                                <TextBlock
+                                                    x:Name="InspectorValPermCopy"
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource InspectorValueTextStyle}" />
+                                            </Grid>
+
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="112" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="添加或修改批注" />
+                                                <TextBlock
+                                                    x:Name="InspectorValPermAnnot"
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource InspectorValueTextStyle}" />
+                                            </Grid>
+
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="112" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="修改文档内容" />
+                                                <TextBlock
+                                                    x:Name="InspectorValPermModify"
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource InspectorValueTextStyle}" />
+                                            </Grid>
+
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="112" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="填写表单域" />
+                                                <TextBlock
+                                                    x:Name="InspectorValPermFillForm"
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource InspectorValueTextStyle}" />
+                                            </Grid>
+
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="112" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="内容提取与无障碍" />
+                                                <TextBlock
+                                                    x:Name="InspectorValPermExtract"
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource InspectorValueTextStyle}" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </Expander>
+                                </StackPanel>
+
+                                <!-- Tab 2: 版式 -->
+                                <StackPanel
+                                    x:Name="InspectorLayoutPanel"
+                                    Spacing="16"
+                                    Visibility="Collapsed">
+                                    <StackPanel Spacing="8">
+                                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="当前页版式" />
+
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="当前页码" />
+                                            <TextBlock
+                                                x:Name="InspectorValUnitPage"
+                                                Grid.Column="1"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="标准纸型" />
+                                            <TextBlock
+                                                x:Name="InspectorValUnitPreset"
+                                                Grid.Column="1"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="页面方向" />
+                                            <TextBlock
+                                                x:Name="InspectorValUnitOrientation"
+                                                Grid.Column="1"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="当前缩放" />
+                                            <TextBlock
+                                                x:Name="InspectorValUnitZoom"
+                                                Grid.Column="1"
+                                                Style="{StaticResource InspectorValueTextStyle}" />
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <Expander
+                                        Padding="12,8,12,12"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        Header="多单位尺寸换算"
+                                        IsExpanded="True">
+                                        <StackPanel Spacing="8">
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="厘米 (cm)" />
+                                                <TextBlock
+                                                    x:Name="InspectorValUnitCm"
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource InspectorValueTextStyle}" />
+                                            </Grid>
+
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="毫米 (mm)" />
+                                                <TextBlock
+                                                    x:Name="InspectorValUnitMm"
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource InspectorValueTextStyle}" />
+                                            </Grid>
+
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="英寸 (in)" />
+                                                <TextBlock
+                                                    x:Name="InspectorValUnitInch"
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource InspectorValueTextStyle}" />
+                                            </Grid>
+
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource InspectorKeyTextStyle}" Text="印刷磅 (pt)" />
+                                                <TextBlock
+                                                    x:Name="InspectorValUnitPt"
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource InspectorValueTextStyle}" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </Expander>
+                                </StackPanel>
+                            </Grid>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
+                </Grid>
             </SplitView.Content>
         </SplitView>
     </Grid>

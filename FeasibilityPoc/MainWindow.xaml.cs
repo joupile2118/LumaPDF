@@ -1,3 +1,4 @@
+using FeasibilityPoc.Services;
 using Microsoft.UI;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
@@ -18,8 +19,8 @@ namespace FeasibilityPoc;
 
 /// <summary>
 /// Application shell window hosting a WinUI 3 <see cref="TabView"/> integrated into the
-/// custom Mica title bar. In full-screen mode, the tab strip remains permanently visible
-/// along the top of the screen for rapid switching via Ctrl+Tab or pointer clicks.
+/// custom Mica title bar. Multiple <see cref="MainWindow"/> instances coexist inside a single
+/// Luma PDF process and combine under one taskbar button.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
@@ -27,23 +28,52 @@ public sealed partial class MainWindow : Window
     private bool _isClosed;
     private bool _allowImmediateClose;
     private bool _isClosingPromptActive;
+    private bool _isMovingTabToNewWindow;
+    private readonly AccessibilitySettings _accessibilitySettings = new();
+    private readonly UISettings _windowUiSettings = new();
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue? _uiDispatcher;
 
-    public MainWindow()
+    public MainWindow() : this(null, null, null, null, 0.0)
     {
-        _startupOptions = AppOptions.Parse(Environment.GetCommandLineArgs().Skip(1).ToArray());
-        CurrentThemePreference = ParseTheme(_startupOptions.Theme);
+    }
+
+    public MainWindow(
+        AppOptions? startupOptions,
+        string? initialFilePath,
+        MainWindow? cascadeFrom,
+        int? restorePage = null,
+        double restoreRatio = 0.0,
+        PointInt32? tearOutCursorPoint = null)
+    {
+        _startupOptions = startupOptions ?? AppOptions.Empty;
+        CurrentThemePreference = App.Current is App currentApp
+            ? currentApp.GlobalThemePreference
+            : ParseTheme(_startupOptions.Theme);
+        CurrentMenuBarStandard = App.Current is App appForMenu
+            ? appForMenu.GlobalMenuBarStandard
+            : (_startupOptions.MenuBar?.ToLowerInvariant() is "apple" or "macos"
+                ? MenuBarStandard.Apple
+                : MenuBarStandard.Microsoft);
 
         InitializeComponent();
+        _uiDispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
 
         ExtendsContentIntoTitleBar = true;
-        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+        // Standard (32 DIP) matches WinUI 3's 40 DIP TabView strip (identical to Windows 11 Notepad)
+        // so caption button hover boxes never overhang into the MenuBar row below.
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
+        AppWindow.Changed += (_, _) => _uiDispatcher?.TryEnqueue(UpdateTitleBarDragRegion);
         SetTitleBar(CustomDragRegion);
+
+        nint hwnd = WindowNative.GetWindowHandle(this);
+        string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
 
         try
         {
-            string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
             if (File.Exists(iconPath))
                 AppWindow.SetIcon(iconPath);
+
+            TaskbarIdentity.ApplyWindowIdentity(hwnd, iconPath);
 
             string pngIconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.png");
             if (File.Exists(pngIconPath))
@@ -53,6 +83,8 @@ public sealed partial class MainWindow : Window
         {
             // Icon loading must never block window startup.
         }
+
+        DocumentTabs.TabItemsChanged += (_, _) => App.NotifyWorkspaceChanged();
         WindowRoot.Loaded += WindowRoot_Loaded;
         WindowRoot.SizeChanged += WindowRoot_SizeChanged;
         WindowRoot.ActualThemeChanged += (_, _) =>
@@ -66,15 +98,27 @@ public sealed partial class MainWindow : Window
         Activated += MainWindow_Activated;
         AppWindow.Closing += AppWindow_Closing;
         Closed += MainWindow_Closed;
+        try
+        {
+            _windowUiSettings.ColorValuesChanged += MainWindow_ColorValuesChanged;
+        }
+        catch
+        {
+            // ColorValuesChanged is best-effort on desktop shell environments.
+        }
 
         ApplyWindowTheme();
-        SetInitialWindowSize();
+        SetInitialWindowSize(cascadeFrom, tearOutCursorPoint);
 
-        CreateTab(_startupOptions, filePath: null, select: true);
+        string? startFile = string.IsNullOrWhiteSpace(initialFilePath) ? _startupOptions.FilePath : initialFilePath;
+        CreateTab(_startupOptions, filePath: startFile, select: true, restorePage: restorePage, restoreRatio: restoreRatio);
     }
 
     public ReaderThemePreference CurrentThemePreference { get; private set; }
+    public MenuBarStandard CurrentMenuBarStandard { get; private set; }
+    public bool IsClosed => _isClosed;
     public bool IsFullScreen => AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
+    public bool CanMinimize => !IsFullScreen && AppWindow.Presenter is OverlappedPresenter;
     public bool IsEffectiveDarkTheme => CurrentThemePreference switch
     {
         ReaderThemePreference.Dark => true,
@@ -84,11 +128,32 @@ public sealed partial class MainWindow : Window
             : IsSystemThemeDark()
     };
 
+    public void BringToFront()
+    {
+        if (_isClosed) return;
+        try
+        {
+            Activate();
+            TaskbarIdentity.BringWindowToFront(WindowNative.GetWindowHandle(this));
+        }
+        catch
+        {
+            // Ignore transient window focus errors.
+        }
+    }
+
+    public void MinimizeWindow()
+    {
+        if (_isClosed || IsFullScreen) return;
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+            presenter.Minimize();
+    }
+
     public void ToggleFullScreen() => SetFullScreen(!IsFullScreen);
 
     public void SetFullScreen(bool fullScreen)
     {
-        if (fullScreen == IsFullScreen)
+        if (_isClosed || fullScreen == IsFullScreen)
             return;
 
         if (fullScreen)
@@ -102,7 +167,7 @@ public sealed partial class MainWindow : Window
         {
             ExitFullScreenTabButton.Visibility = Visibility.Collapsed;
             AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
-            AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+            AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
             SetTitleBar(CustomDragRegion);
             UpdateTitleBarDragRegion();
             ApplyTitleBarTheme();
@@ -117,14 +182,28 @@ public sealed partial class MainWindow : Window
 
     public void SetThemePreference(ReaderThemePreference preference)
     {
-        if (CurrentThemePreference == preference)
+        if (_isClosed || CurrentThemePreference == preference)
             return;
         CurrentThemePreference = preference;
         ApplyWindowTheme();
     }
 
+    public void SetMenuBarStandard(MenuBarStandard standard)
+    {
+        if (_isClosed || CurrentMenuBarStandard == standard)
+            return;
+        CurrentMenuBarStandard = standard;
+        SyncAllTabsMenuBarStandard();
+    }
+
     public void CycleThemePreference()
     {
+        if (Application.Current is App app)
+        {
+            app.CycleGlobalThemePreference();
+            return;
+        }
+
         bool systemDark = IsSystemThemeDark();
         ReaderThemePreference next = CurrentThemePreference switch
         {
@@ -141,11 +220,50 @@ public sealed partial class MainWindow : Window
         UpdateTitleBarDragRegion();
         ApplyTitleBarTheme();
         SyncAllTabsTheme();
+        SyncAllTabsMenuBarStandard();
     }
 
     private void WindowRoot_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         UpdateTitleBarDragRegion();
+    }
+
+    public async Task<bool> RequestCloseWindowWithConfirmationAsync()
+    {
+        if (_isClosed) return true;
+
+        bool anyDirty = DocumentTabs.TabItems
+            .OfType<TabViewItem>()
+            .Any(t => t.Content is MainPage page && page.HasUnsavedChanges);
+
+        if (anyDirty)
+        {
+            BringToFront();
+            if (_isClosingPromptActive)
+                return false;
+
+            _isClosingPromptActive = true;
+            try
+            {
+                foreach (object item in DocumentTabs.TabItems.ToArray())
+                {
+                    if (item is TabViewItem tab && tab.Content is MainPage page && page.HasUnsavedChanges)
+                    {
+                        DocumentTabs.SelectedItem = tab;
+                        if (!await page.ConfirmCanCloseAsync())
+                            return false;
+                    }
+                }
+            }
+            finally
+            {
+                _isClosingPromptActive = false;
+            }
+        }
+
+        _allowImmediateClose = true;
+        Close();
+        return true;
     }
 
     private async void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
@@ -162,6 +280,7 @@ public sealed partial class MainWindow : Window
         _isClosingPromptActive = true;
         try
         {
+            BringToFront();
             foreach (object item in DocumentTabs.TabItems.ToArray())
             {
                 if (item is TabViewItem tab && tab.Content is MainPage page && page.HasUnsavedChanges)
@@ -185,6 +304,14 @@ public sealed partial class MainWindow : Window
     {
         if (_isClosed) return;
         _isClosed = true;
+        try
+        {
+            _windowUiSettings.ColorValuesChanged -= MainWindow_ColorValuesChanged;
+        }
+        catch
+        {
+            // Ignore cleanup errors on shutdown.
+        }
 
         foreach (object item in DocumentTabs.TabItems.ToArray())
         {
@@ -196,6 +323,9 @@ public sealed partial class MainWindow : Window
             }
         }
         DocumentTabs.TabItems.Clear();
+
+        if (Application.Current is App app)
+            app.UnregisterWindow(this);
     }
 
     private void UpdateTitleBarDragRegion()
@@ -211,7 +341,7 @@ public sealed partial class MainWindow : Window
         double scale = WindowRoot.XamlRoot?.RasterizationScale
             ?? (GetDpiForWindow(WindowNative.GetWindowHandle(this)) / 96.0);
         double rightInset = AppWindow.TitleBar.RightInset / Math.Max(1.0, scale);
-        CustomDragRegion.MinWidth = Math.Max(164, rightInset + 32);
+        CustomDragRegion.MinWidth = Math.Max(148, rightInset + 24);
     }
 
     private void ApplyWindowTheme()
@@ -238,11 +368,21 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void SyncAllTabsMenuBarStandard()
+    {
+        if (_isClosed) return;
+        foreach (object item in DocumentTabs.TabItems)
+        {
+            if (item is TabViewItem { Content: MainPage page })
+                page.SyncMenuBarStandard(CurrentMenuBarStandard);
+        }
+    }
+
     private void ExitFullScreenTabButton_Click(object sender, RoutedEventArgs e)
         => SetFullScreen(false);
 
     // ---------------------------------------------------------------------
-    // Tab management
+    // Tab & cross-window management
     // ---------------------------------------------------------------------
 
     private MainPage? GetSelectedPage()
@@ -262,16 +402,119 @@ public sealed partial class MainWindow : Window
             DocumentTabs.SelectedIndex = index;
     }
 
-    public IReadOnlyList<(int Index, string Title, bool IsSelected)> GetOpenTabSummaries(MainPage current)
+    public IReadOnlyList<(int Index, MainPage Page, bool IsSelected)> GetOpenTabEntries()
     {
-        var list = new List<(int, string, bool)>(DocumentTabs.TabItems.Count);
+        var list = new List<(int, MainPage, bool)>(DocumentTabs.TabItems.Count);
+        MainPage? selected = GetSelectedPage();
         for (int i = 0; i < DocumentTabs.TabItems.Count; i++)
         {
             if (DocumentTabs.TabItems[i] is TabViewItem { Content: MainPage page })
-                list.Add((i, page.TabTitle, ReferenceEquals(page, current)));
+                list.Add((i, page, ReferenceEquals(page, selected)));
         }
         return list;
     }
+
+    public void ActivateAndSelectPage(MainPage targetPage)
+    {
+        if (_isClosed) return;
+        TabViewItem? tab = FindTabForPage(targetPage);
+        if (tab is not null && !ReferenceEquals(DocumentTabs.SelectedItem, tab))
+            DocumentTabs.SelectedItem = tab;
+
+        BringToFront();
+        DispatcherQueue.TryEnqueue(targetPage.EnsureReaderFocus);
+    }
+
+    public bool TryActivateDocumentByPath(string fullPath)
+    {
+        if (_isClosed) return false;
+        TabViewItem? existing = FindTabByFilePath(fullPath);
+        if (existing is null)
+            return false;
+
+        DocumentTabs.SelectedItem = existing;
+        BringToFront();
+        if (existing.Content is MainPage page)
+            DispatcherQueue.TryEnqueue(page.EnsureReaderFocus);
+        return true;
+    }
+
+    public async Task OpenExternalFilesAndActivateAsync(IReadOnlyList<string> filePaths)
+    {
+        if (_isClosed || filePaths.Count == 0)
+            return;
+
+        BringToFront();
+        await OpenFilesInTabsAsync(GetSelectedPage(), filePaths);
+    }
+
+    public async Task MoveTabToNewWindowAsync(MainPage page, PointInt32? tearOutCursorPoint = null)
+    {
+        if (_isClosed || _isMovingTabToNewWindow || TabCount <= 1)
+            return;
+
+        _isMovingTabToNewWindow = true;
+        try
+        {
+            TabViewItem? tab = FindTabForPage(page);
+            if (tab is null)
+                return;
+
+            if (page.HasUnsavedChanges)
+            {
+                DocumentTabs.SelectedItem = tab;
+                if (!await page.ConfirmCanCloseAsync())
+                    return;
+            }
+
+            int index = DocumentTabs.TabItems.IndexOf(tab);
+            if (index < 0 || TabCount <= 1)
+                return;
+
+            string? filePath = page.CurrentFilePath;
+            (int currentPage, double currentRatio) = page.CaptureNavigationSnapshot();
+
+            bool wasSelected = ReferenceEquals(DocumentTabs.SelectedItem, tab);
+            if (wasSelected)
+            {
+                int nextIndex = index + 1 < DocumentTabs.TabItems.Count ? index + 1 : index - 1;
+                DocumentTabs.SelectedIndex = nextIndex;
+            }
+
+            DocumentTabs.TabItems.Remove(tab);
+            UnhookPage(page);
+            tab.Content = null;
+            page.DisposeTab();
+            UpdateWindowTitleFromSelectedTab();
+            App.NotifyWorkspaceChanged();
+
+            App.CurrentApp.CreateAndActivateWindow(
+                options: null,
+                initialFilePath: filePath,
+                cascadeFrom: this,
+                restorePage: filePath is not null ? currentPage : null,
+                restoreRatio: currentRatio,
+                tearOutCursorPoint: tearOutCursorPoint);
+        }
+        finally
+        {
+            _isMovingTabToNewWindow = false;
+        }
+    }
+
+    private void DocumentTabs_TabDroppedOutside(TabView sender, TabViewTabDroppedOutsideEventArgs args)
+    {
+        if (_isClosed || _isMovingTabToNewWindow || TabCount <= 1)
+            return;
+
+        PointInt32? cursorPoint = TryGetCursorScreenPoint();
+        TabViewItem? tab = args.Tab ?? args.Item as TabViewItem;
+        if (tab?.Content is MainPage page)
+            _ = MoveTabToNewWindowAsync(page, cursorPoint);
+    }
+
+    private static PointInt32? TryGetCursorScreenPoint()
+        => GetCursorPos(out NativePoint pt) ? new PointInt32(pt.X, pt.Y) : null;
 
     public bool CanCloseTabsToRightFor(MainPage page)
     {
@@ -293,13 +536,19 @@ public sealed partial class MainWindow : Window
             _ = CloseTabsToRightAsync(tab);
     }
 
-    private TabViewItem CreateTab(AppOptions? startupOptions, string? filePath, bool select)
+    private TabViewItem CreateTab(
+        AppOptions? startupOptions,
+        string? filePath,
+        bool select,
+        int? restorePage = null,
+        double restoreRatio = 0.0)
     {
-        var page = new MainPage(startupOptions, filePath);
+        var page = new MainPage(this, startupOptions, filePath, restorePage, restoreRatio);
         page.TabMetadataChanged += OnPageTabMetadataChanged;
         page.OpenFilesRequested += OnPageOpenFilesRequestedAsync;
         page.CloseTabRequested += OnPageCloseTabRequested;
         page.SyncThemeChrome(CurrentThemePreference, IsEffectiveDarkTheme);
+        page.SyncMenuBarStandard(CurrentMenuBarStandard);
 
         var tab = new TabViewItem
         {
@@ -316,6 +565,7 @@ public sealed partial class MainWindow : Window
             DocumentTabs.SelectedItem = tab;
 
         UpdateWindowTitleFromSelectedTab();
+        App.NotifyWorkspaceChanged();
         return tab;
     }
 
@@ -329,27 +579,48 @@ public sealed partial class MainWindow : Window
         var newTabItem = new MenuFlyoutItem
         {
             Text = "新建标签页",
-            Icon = new FontIcon { Glyph = "\uE710" }
+            Icon = new FontIcon { Glyph = "\uE710" },
+            KeyboardAcceleratorTextOverride = "Ctrl+T"
         };
         newTabItem.Click += (_, _) => CreateTab(null, filePath: null, select: true);
 
+        var newWindowItem = new MenuFlyoutItem
+        {
+            Text = "新建窗口",
+            Icon = new FontIcon { Glyph = "\uE8A7" },
+            KeyboardAcceleratorTextOverride = "Ctrl+N"
+        };
+        newWindowItem.Click += (_, _) => App.CurrentApp.CreateAndActivateWindow(cascadeFrom: this);
+
+        var moveToWindowItem = new MenuFlyoutItem
+        {
+            Text = "将标签页移到新窗口",
+            Icon = new FontIcon { Glyph = "\uE8B4" }
+        };
+        moveToWindowItem.Click += (_, _) =>
+        {
+            if (tab.Content is MainPage p)
+                _ = MoveTabToNewWindowAsync(p);
+        };
+
         var revealItem = new MenuFlyoutItem
         {
-            Text = "在资源管理器中显示",
+            Text = "在文件资源管理器中显示",
             Icon = new FontIcon { Glyph = "\uEC50" }
         };
         revealItem.Click += (_, _) =>
         {
-            if (tab.Content is MainPage page)
-                page.RevealCurrentDocumentInExplorer();
+            if (tab.Content is MainPage p)
+                p.RevealCurrentDocumentInExplorer();
         };
 
-        var closeItem = new MenuFlyoutItem
+        var closeTabItem = new MenuFlyoutItem
         {
             Text = "关闭标签页",
-            Icon = new FontIcon { Glyph = "\uE711" }
+            Icon = new FontIcon { Glyph = "\uE711" },
+            KeyboardAcceleratorTextOverride = "Ctrl+W"
         };
-        closeItem.Click += (_, _) => _ = CloseTabAsync(tab);
+        closeTabItem.Click += (_, _) => _ = CloseTabAsync(tab);
 
         var closeOthersItem = new MenuFlyoutItem { Text = "关闭其他标签页" };
         closeOthersItem.Click += (_, _) => _ = CloseOtherTabsAsync(tab);
@@ -357,23 +628,28 @@ public sealed partial class MainWindow : Window
         var closeRightItem = new MenuFlyoutItem { Text = "关闭右侧标签页" };
         closeRightItem.Click += (_, _) => _ = CloseTabsToRightAsync(tab);
 
-        var flyout = new MenuFlyout();
-        flyout.Items.Add(newTabItem);
-        flyout.Items.Add(revealItem);
-        flyout.Items.Add(new MenuFlyoutSeparator());
-        flyout.Items.Add(closeItem);
-        flyout.Items.Add(closeOthersItem);
-        flyout.Items.Add(closeRightItem);
-
-        flyout.Opening += (_, _) =>
+        var menu = new MenuFlyout();
+        menu.Opening += (_, _) =>
         {
             int idx = DocumentTabs.TabItems.IndexOf(tab);
-            int total = DocumentTabs.TabItems.Count;
-            revealItem.IsEnabled = tab.Content is MainPage { HasDocument: true };
-            closeOthersItem.IsEnabled = total > 1;
-            closeRightItem.IsEnabled = idx >= 0 && idx < total - 1;
+            bool hasDoc = tab.Content is MainPage { HasDocument: true };
+            revealItem.IsEnabled = hasDoc;
+            moveToWindowItem.IsEnabled = DocumentTabs.TabItems.Count > 1;
+            closeOthersItem.IsEnabled = DocumentTabs.TabItems.Count > 1;
+            closeRightItem.IsEnabled = idx >= 0 && idx < DocumentTabs.TabItems.Count - 1;
         };
-        return flyout;
+
+        menu.Items.Add(newTabItem);
+        menu.Items.Add(newWindowItem);
+        menu.Items.Add(moveToWindowItem);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(revealItem);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(closeTabItem);
+        menu.Items.Add(closeOthersItem);
+        menu.Items.Add(closeRightItem);
+        MainPage.AttachMenuAcceleratorHints(menu.Items);
+        return menu;
     }
 
     private void OnPageTabMetadataChanged(MainPage page)
@@ -384,11 +660,12 @@ public sealed partial class MainWindow : Window
             {
                 tab.Header = page.TabTitle;
                 tab.IconSource = CreateTabIcon(page.HasDocument);
-                ToolTipService.SetToolTip(tab, page.TabToolTip);
+                ToolTipService.SetToolTip(tab, string.IsNullOrEmpty(page.TabToolTip) ? null : page.TabToolTip);
                 break;
             }
         }
         UpdateWindowTitleFromSelectedTab();
+        App.NotifyWorkspaceChanged();
     }
 
     private Task OnPageOpenFilesRequestedAsync(MainPage initiator, IReadOnlyList<string> filePaths)
@@ -417,6 +694,7 @@ public sealed partial class MainWindow : Window
                 : null;
 
         TabViewItem? lastTargetTab = null;
+        MainWindow? lastCrossWindowActivated = null;
 
         foreach (string rawPath in filePaths)
         {
@@ -426,54 +704,67 @@ public sealed partial class MainWindow : Window
             catch { continue; }
             if (!File.Exists(fullPath)) continue;
 
-            TabViewItem? existing = FindTabByFilePath(fullPath);
-            if (existing is not null)
+            // Check if already open in this window or any other Luma PDF window
+            TabViewItem? existingLocal = FindTabByFilePath(fullPath);
+            if (existingLocal is not null)
             {
-                lastTargetTab = existing;
+                lastTargetTab = existingLocal;
+                continue;
+            }
+
+            if (Application.Current is App app && app.TryActivateExistingDocument(fullPath, out MainWindow? otherWindow))
+            {
+                lastCrossWindowActivated = otherWindow;
                 continue;
             }
 
             if (reusableEmptyPage is not null)
             {
-                MainPage emptyPage = reusableEmptyPage;
+                MainPage targetPage = reusableEmptyPage;
                 reusableEmptyPage = null;
-                TabViewItem? ownerTab = FindTabForPage(emptyPage);
-                if (ownerTab is not null)
-                    DocumentTabs.SelectedItem = ownerTab;
-                await emptyPage.OpenFileFromShellAsync(fullPath);
-                lastTargetTab = ownerTab ?? lastTargetTab;
+                lastTargetTab = FindTabForPage(targetPage);
+                if (lastTargetTab is not null)
+                    DocumentTabs.SelectedItem = lastTargetTab;
+                await targetPage.OpenFileFromShellAsync(fullPath);
             }
             else
             {
-                TabViewItem created = CreateTab(null, fullPath, select: true);
-                lastTargetTab = created;
+                lastTargetTab = CreateTab(null, fullPath, select: true);
             }
         }
 
         if (lastTargetTab is not null)
+        {
             DocumentTabs.SelectedItem = lastTargetTab;
+            BringToFront();
+        }
+        else if (lastCrossWindowActivated is not null)
+        {
+            lastCrossWindowActivated.BringToFront();
+        }
+
+        App.NotifyWorkspaceChanged();
+    }
+
+    private TabViewItem? FindTabForPage(MainPage target)
+    {
+        foreach (object item in DocumentTabs.TabItems)
+        {
+            if (item is TabViewItem tab && ReferenceEquals(tab.Content, target))
+                return tab;
+        }
+        return null;
     }
 
     private TabViewItem? FindTabByFilePath(string fullPath)
     {
         foreach (object item in DocumentTabs.TabItems)
         {
-            if (item is TabViewItem { Content: MainPage page } tab &&
-                !string.IsNullOrEmpty(page.CurrentFilePath) &&
-                string.Equals(Path.GetFullPath(page.CurrentFilePath), fullPath, StringComparison.OrdinalIgnoreCase))
+            if (item is TabViewItem { Content: MainPage { CurrentFilePath: string openPath } } tab &&
+                string.Equals(Path.GetFullPath(openPath), fullPath, StringComparison.OrdinalIgnoreCase))
             {
                 return tab;
             }
-        }
-        return null;
-    }
-
-    private TabViewItem? FindTabForPage(MainPage page)
-    {
-        foreach (object item in DocumentTabs.TabItems)
-        {
-            if (item is TabViewItem tab && ReferenceEquals(tab.Content, page))
-                return tab;
         }
         return null;
     }
@@ -481,16 +772,24 @@ public sealed partial class MainWindow : Window
     private async Task<bool> CloseTabAsync(TabViewItem tab)
     {
         if (tab.Content is not MainPage page)
-        {
-            DocumentTabs.TabItems.Remove(tab);
             return true;
-        }
 
+        // If this is the sole remaining tab in this window:
+        // - If multiple windows are open and the tab is already empty (or closing the last tab), close this window if other windows exist,
+        //   or reset to empty state when this is the sole window (unless multiple windows exist where closing the last tab closes the secondary window).
         if (DocumentTabs.TabItems.Count <= 1)
         {
+            if (App.OpenWindows.Count > 1)
+            {
+                if (page.HasUnsavedChanges && !await page.ConfirmCanCloseAsync())
+                    return false;
+                _allowImmediateClose = true;
+                Close();
+                return true;
+            }
+
             if (page.HasDocument)
                 return await page.CloseDocumentToEmptyStateAsync();
-            Close();
             return true;
         }
 
@@ -516,6 +815,7 @@ public sealed partial class MainWindow : Window
         tab.Content = null;
         page.DisposeTab();
         UpdateWindowTitleFromSelectedTab();
+        App.NotifyWorkspaceChanged();
         return true;
     }
 
@@ -601,16 +901,20 @@ public sealed partial class MainWindow : Window
         }
 
         UpdateWindowTitleFromSelectedTab();
+        App.NotifyWorkspaceChanged();
     }
 
     // ---------------------------------------------------------------------
-    // Global tab & fullscreen keyboard shortcuts + drag-and-drop
+    // Global tab, window & fullscreen keyboard shortcuts + drag-and-drop
     // ---------------------------------------------------------------------
 
     private void MainWindow_Activated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs args)
     {
         if (_isClosed || args.WindowActivationState == Microsoft.UI.Xaml.WindowActivationState.Deactivated)
             return;
+
+        if (Application.Current is App app)
+            app.NotifyWindowActivated(this);
 
         DispatcherQueue.TryEnqueue(() =>
         {
@@ -663,11 +967,27 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        // New window: Ctrl+N
+        if (ctrl && !alt && !shift && key == VirtualKey.N)
+        {
+            e.Handled = true;
+            App.CurrentApp.CreateAndActivateWindow(cascadeFrom: this);
+            return;
+        }
+
         // New empty tab: Ctrl+T
         if (ctrl && !alt && !shift && key == VirtualKey.T)
         {
             e.Handled = true;
             CreateTab(null, filePath: null, select: true);
+            return;
+        }
+
+        // Close active window: Ctrl+Shift+W
+        if (ctrl && !alt && shift && key == VirtualKey.W)
+        {
+            e.Handled = true;
+            Close();
             return;
         }
 
@@ -753,16 +1073,66 @@ public sealed partial class MainWindow : Window
         _ => ReaderThemePreference.System
     };
 
-    private void SetInitialWindowSize()
+    private void SetInitialWindowSize(MainWindow? cascadeFrom, PointInt32? tearOutCursorPoint = null)
     {
         nint hwnd = WindowNative.GetWindowHandle(this);
         double scale = GetDpiForWindow(hwnd) / 96.0;
-        DisplayArea display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
+
+        if (tearOutCursorPoint is PointInt32 cursorPt)
+        {
+            RectInt32 tearWork = DisplayArea.GetFromPoint(cursorPt, DisplayAreaFallback.Nearest).WorkArea;
+            int tearWidth = Math.Min((int)(1280 * scale), tearWork.Width - 24);
+            int tearHeight = Math.Min((int)(840 * scale), tearWork.Height - 24);
+            if (cascadeFrom is { IsClosed: false, IsFullScreen: false })
+            {
+                SizeInt32 prevSize = cascadeFrom.AppWindow.Size;
+                if (prevSize.Width > 320 && prevSize.Height > 240)
+                {
+                    tearWidth = Math.Min(prevSize.Width, tearWork.Width);
+                    tearHeight = Math.Min(prevSize.Height, tearWork.Height);
+                }
+            }
+
+            int tearX = cursorPt.X - Math.Min((int)Math.Round(120 * scale), tearWidth / 4);
+            int tearY = cursorPt.Y - (int)Math.Round(20 * scale);
+            tearX = Math.Clamp(tearX, tearWork.X, Math.Max(tearWork.X, tearWork.X + tearWork.Width - tearWidth));
+            tearY = Math.Clamp(tearY, tearWork.Y, Math.Max(tearWork.Y, tearWork.Y + tearWork.Height - tearHeight));
+            AppWindow.MoveAndResize(new RectInt32(tearX, tearY, tearWidth, tearHeight));
+            return;
+        }
+
+        Microsoft.UI.WindowId referenceId = cascadeFrom is { IsClosed: false } ? cascadeFrom.AppWindow.Id : AppWindow.Id;
+        DisplayArea display = DisplayArea.GetFromWindowId(referenceId, DisplayAreaFallback.Primary);
         RectInt32 work = display.WorkArea;
         int width = Math.Min((int)(1280 * scale), work.Width - 24);
         int height = Math.Min((int)(840 * scale), work.Height - 24);
+
         int x = work.X + (work.Width - width) / 2;
         int y = work.Y + (work.Height - height) / 2;
+
+        if (cascadeFrom is { IsClosed: false, IsFullScreen: false })
+        {
+            int step = Math.Max(24, (int)Math.Round(28 * scale));
+            PointInt32 prevPos = cascadeFrom.AppWindow.Position;
+            SizeInt32 prevSize = cascadeFrom.AppWindow.Size;
+
+            if (prevSize.Width > 320 && prevSize.Width <= work.Width &&
+                prevSize.Height > 240 && prevSize.Height <= work.Height)
+            {
+                width = prevSize.Width;
+                height = prevSize.Height;
+            }
+
+            x = prevPos.X + step;
+            y = prevPos.Y + step;
+
+            if (x + width > work.X + work.Width - 12 || y + height > work.Y + work.Height - 12)
+            {
+                x = work.X + Math.Max(24, step);
+                y = work.Y + Math.Max(24, step);
+            }
+        }
+
         AppWindow.MoveAndResize(new RectInt32(x, y, width, height));
     }
 
@@ -780,8 +1150,55 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void MainWindow_ColorValuesChanged(UISettings sender, object args)
+    {
+        _uiDispatcher?.TryEnqueue(() =>
+        {
+            if (_isClosed) return;
+            ApplyTitleBarTheme();
+            SyncAllTabsTheme();
+        });
+    }
+
+    private bool IsHighContrastActive()
+    {
+        try
+        {
+            return _accessibilitySettings.HighContrast;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private void ApplyTitleBarTheme()
     {
+        AppWindowTitleBar highContrastBar = AppWindow.TitleBar;
+        if (IsHighContrastActive())
+        {
+            try
+            {
+                Color hcFg = _windowUiSettings.UIElementColor(UIElementType.WindowText);
+                Color hcInactiveFg = _windowUiSettings.UIElementColor(UIElementType.GrayText);
+                Color hcHighlightBg = _windowUiSettings.UIElementColor(UIElementType.Highlight);
+                Color hcHighlightFg = _windowUiSettings.UIElementColor(UIElementType.HighlightText);
+                highContrastBar.ButtonForegroundColor = hcFg;
+                highContrastBar.ButtonInactiveForegroundColor = hcInactiveFg;
+                highContrastBar.ButtonBackgroundColor = Colors.Transparent;
+                highContrastBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+                highContrastBar.ButtonHoverBackgroundColor = hcHighlightBg;
+                highContrastBar.ButtonPressedBackgroundColor = hcHighlightBg;
+                highContrastBar.ButtonHoverForegroundColor = hcHighlightFg;
+                highContrastBar.ButtonPressedForegroundColor = hcHighlightFg;
+                return;
+            }
+            catch
+            {
+                // Fall back to the regular light/dark title bar colors below.
+            }
+        }
+
         bool dark = IsEffectiveDarkTheme;
         AppWindowTitleBar bar = AppWindow.TitleBar;
         Color foreground = dark ? Color.FromArgb(255, 245, 245, 248) : Color.FromArgb(255, 28, 28, 32);
@@ -800,6 +1217,17 @@ public sealed partial class MainWindow : Window
         bar.ButtonHoverForegroundColor = foreground;
         bar.ButtonPressedForegroundColor = foreground;
     }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out NativePoint lpPoint);
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint hwnd);

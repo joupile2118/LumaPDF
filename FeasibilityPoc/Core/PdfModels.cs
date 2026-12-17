@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.Text;
 using System.Threading;
 
@@ -495,6 +496,9 @@ public sealed class PdfSearchMatch
     public IReadOnlyList<PdfNormalizedRect> Rects { get; init; } = Array.Empty<PdfNormalizedRect>();
     public string PageLabel => $"第 {PageIndex + 1} 页";
     public string MatchNumberLabel => $"#{MatchIndex + 1}";
+    public string AccessibleName => string.IsNullOrWhiteSpace(Snippet)
+        ? $"{PageLabel} {MatchNumberLabel}"
+        : $"{PageLabel} {MatchNumberLabel}：{Snippet}";
 }
 
 /// <summary>Geometry of one PDF page, already oriented (page /Rotate applied).</summary>
@@ -565,5 +569,186 @@ public sealed class PdfiumException : Exception
     public PdfiumException(string message, int errorCode) : base(message)
     {
         ErrorCode = errorCode;
+    }
+}
+
+/// <summary>Document-level PDF metadata, PDF version, and security permissions.</summary>
+public sealed class PdfDocumentMetadata
+{
+    public string Title { get; init; } = string.Empty;
+    public string Author { get; init; } = string.Empty;
+    public string Subject { get; init; } = string.Empty;
+    public string Keywords { get; init; } = string.Empty;
+    public string Creator { get; init; } = string.Empty;
+    public string Producer { get; init; } = string.Empty;
+    public string RawCreationDate { get; init; } = string.Empty;
+    public string RawModificationDate { get; init; } = string.Empty;
+    public string FormattedCreationDate { get; init; } = string.Empty;
+    public string FormattedModificationDate { get; init; } = string.Empty;
+    public string PdfVersionLabel { get; init; } = "PDF";
+    public string VersionNumberLabel { get; init; } = "-";
+    public int SecurityRevision { get; init; } = -1;
+    public uint Permissions { get; init; } = 0xFFFFFFFFu;
+
+    public bool IsEncrypted => SecurityRevision >= 0;
+
+    public string SecuritySummary
+    {
+        get
+        {
+            if (!IsEncrypted)
+                return "未加密";
+
+            string cipher = SecurityRevision >= 5
+                ? "AES-256 加密"
+                : SecurityRevision == 4
+                    ? "128 位加密"
+                    : "标准加密";
+
+            var perms = new List<string>(3);
+            if ((Permissions & (1u << 2)) != 0) perms.Add("可打印");
+            if ((Permissions & (1u << 4)) != 0) perms.Add("可复制");
+            if ((Permissions & (1u << 5)) != 0) perms.Add("可批注");
+            return perms.Count > 0 ? $"{cipher}（{string.Join("、", perms)}）" : cipher;
+        }
+    }
+}
+
+/// <summary>Classifies PDF page point dimensions into standard paper presets and orientation.</summary>
+public static class PdfPaperSizeClassifier
+{
+    private static readonly (double ShortMm, double LongMm, string Name)[] KnownPresets =
+    {
+        (210.0, 297.0, "A4"),
+        (297.0, 420.0, "A3"),
+        (148.0, 210.0, "A5"),
+        (176.0, 250.0, "B5 (ISO)"),
+        (182.0, 257.0, "B5 (JIS)"),
+        (215.9, 279.4, "US Letter"),
+        (215.9, 355.6, "US Legal"),
+        (90.0, 160.0, "Beamer 16:9"),
+        (96.0, 128.0, "Beamer 4:3"),
+        (190.5, 338.7, "演示文稿 16:9"),
+        (142.9, 254.0, "演示文稿 16:9"),
+        (190.5, 254.0, "演示文稿 4:3")
+    };
+
+    public static (string PresetLabel, string DimensionLabel) DescribePageSize(double widthPoints, double heightPoints)
+    {
+        (string? matched, string orientation) = ClassifyCore(widthPoints, heightPoints);
+        double widthMm = widthPoints * 25.4 / 72.0;
+        double heightMm = heightPoints * 25.4 / 72.0;
+
+        string presetLabel = matched is not null
+            ? $"{matched} · {orientation}"
+            : $"自定义纸型 · {orientation}";
+        string dimensionLabel = $"{widthMm:F1} × {heightMm:F1} mm ({widthPoints:F0} × {heightPoints:F0} pt)";
+        return (presetLabel, dimensionLabel);
+    }
+
+    public static (string PresetName, string OrientationLabel) ClassifyPresetAndOrientation(double widthPoints, double heightPoints)
+    {
+        (string? matched, string orientation) = ClassifyCore(widthPoints, heightPoints);
+        return (matched ?? "自定义", orientation);
+    }
+
+    private static (string? MatchedName, string Orientation) ClassifyCore(double widthPoints, double heightPoints)
+    {
+        double widthMm = widthPoints * 25.4 / 72.0;
+        double heightMm = heightPoints * 25.4 / 72.0;
+        string orientation = Math.Abs(widthMm - heightMm) < 1.5
+            ? "方形"
+            : (widthMm > heightMm ? "横向" : "纵向");
+
+        double shortMm = Math.Min(widthMm, heightMm);
+        double longMm = Math.Max(widthMm, heightMm);
+        string? matched = null;
+        foreach (var preset in KnownPresets)
+        {
+            if (Math.Abs(shortMm - preset.ShortMm) <= 2.5 && Math.Abs(longMm - preset.LongMm) <= 2.5)
+            {
+                matched = preset.Name;
+                break;
+            }
+        }
+        return (matched, orientation);
+    }
+}
+
+/// <summary>Parses PDF D:YYYYMMDDHHmmSSOHH'mm' date strings into readable local timestamps.</summary>
+public static class PdfDateParser
+{
+    public static string FormatPdfDate(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return string.Empty;
+
+        string s = raw.Trim();
+        if (s.StartsWith("D:", StringComparison.OrdinalIgnoreCase))
+            s = s[2..].Trim();
+
+        if (s.Length < 4 || !int.TryParse(s.AsSpan(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out int year))
+            return s;
+
+        int pos = 4;
+        int month = ReadTwoDigits(s, ref pos, 1, 12, 1);
+        int day = ReadTwoDigits(s, ref pos, 1, 31, 1);
+        int hour = ReadTwoDigits(s, ref pos, 0, 23, 0);
+        int minute = ReadTwoDigits(s, ref pos, 0, 59, 0);
+        int second = ReadTwoDigits(s, ref pos, 0, 59, 0);
+
+        DateTime dt;
+        try
+        {
+            dt = new DateTime(year, month, Math.Min(day, DateTime.DaysInMonth(year, month)), hour, minute, second);
+        }
+        catch
+        {
+            return s;
+        }
+
+        string tzPart = pos < s.Length ? s[pos..].Trim() : string.Empty;
+        if (tzPart.StartsWith('Z') || tzPart.StartsWith('z'))
+            return new DateTimeOffset(dt, TimeSpan.Zero).ToLocalTime().ToString("yyyy年M月d日 HH:mm", CultureInfo.InvariantCulture);
+
+        if ((tzPart.StartsWith('+') || tzPart.StartsWith('-')) && tzPart.Length >= 3)
+        {
+            int sign = tzPart[0] == '-' ? -1 : 1;
+            string digits = new(tzPart[1..].Where(char.IsDigit).ToArray());
+            if (digits.Length >= 2 &&
+                int.TryParse(digits.AsSpan(0, 2), NumberStyles.None, CultureInfo.InvariantCulture, out int tzH) &&
+                tzH <= 14)
+            {
+                int tzM = digits.Length >= 4 &&
+                          int.TryParse(digits.AsSpan(2, 2), NumberStyles.None, CultureInfo.InvariantCulture, out int parsedM) &&
+                          parsedM < 60
+                    ? parsedM
+                    : 0;
+                try
+                {
+                    var offset = new TimeSpan(sign * tzH, sign * tzM, 0);
+                    return new DateTimeOffset(dt, offset).ToLocalTime().ToString("yyyy年M月d日 HH:mm", CultureInfo.InvariantCulture);
+                }
+                catch
+                {
+                    // Fall through to un-offset display.
+                }
+            }
+        }
+
+        return dt.ToString("yyyy年M月d日 HH:mm", CultureInfo.InvariantCulture);
+
+        static int ReadTwoDigits(string src, ref int idx, int min, int max, int fallback)
+        {
+            if (idx + 2 <= src.Length &&
+                char.IsDigit(src[idx]) && char.IsDigit(src[idx + 1]) &&
+                int.TryParse(src.AsSpan(idx, 2), NumberStyles.None, CultureInfo.InvariantCulture, out int val) &&
+                val >= min && val <= max)
+            {
+                idx += 2;
+                return val;
+            }
+            return fallback;
+        }
     }
 }

@@ -19,6 +19,8 @@ public sealed class PdfAnnotationListItemVm
             ? string.Empty
             : $"“{annotation.QuotedText}”";
         Contents = annotation.Contents;
+        AccessibleName = string.Join(" · ", new[] { HeaderLabel, QuotedPreview, Contents }
+            .Where(s => !string.IsNullOrWhiteSpace(s)));
     }
 
     public PdfPageAnnotation Annotation { get; }
@@ -26,6 +28,7 @@ public sealed class PdfAnnotationListItemVm
     public string HeaderLabel { get; }
     public string QuotedPreview { get; }
     public string Contents { get; }
+    public string AccessibleName { get; }
     public Visibility QuotedVisibility => string.IsNullOrEmpty(QuotedPreview) ? Visibility.Collapsed : Visibility.Visible;
     public Visibility ContentsVisibility => string.IsNullOrEmpty(Contents) ? Visibility.Collapsed : Visibility.Visible;
 }

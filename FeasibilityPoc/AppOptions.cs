@@ -9,6 +9,12 @@ public enum ReaderThemePreference
     Dark
 }
 
+public enum MenuBarStandard
+{
+    Microsoft,
+    Apple
+}
+
 /// <summary>Command line switches used by the feasibility prototype and its automation.</summary>
 public sealed class AppOptions
 {
@@ -22,6 +28,7 @@ public sealed class AppOptions
     public string? Mode { get; private set; }
     public int? Page { get; private set; }
     public string? Theme { get; private set; }
+    public string? MenuBar { get; private set; }
     public bool? ShowSidebar { get; private set; }
     public bool InvertColors { get; private set; }
 
@@ -57,6 +64,9 @@ public sealed class AppOptions
                     break;
                 case "--theme":
                     options.Theme = Next(i++);
+                    break;
+                case "--menubar":
+                    options.MenuBar = Next(i++);
                     break;
                 case "--sidebar":
                     options.ShowSidebar = Next(i++) switch

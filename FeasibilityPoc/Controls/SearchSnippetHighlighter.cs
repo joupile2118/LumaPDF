@@ -21,19 +21,41 @@ public static class SearchSnippetHighlighter
             typeof(SearchSnippetHighlighter),
             new PropertyMetadata(null, OnMatchChanged));
 
+    public static readonly DependencyProperty HighlightBrushProperty =
+        DependencyProperty.RegisterAttached(
+            "HighlightBrush",
+            typeof(Brush),
+            typeof(SearchSnippetHighlighter),
+            new PropertyMetadata(null, OnHighlightBrushChanged));
+
     public static PdfSearchMatch? GetMatch(DependencyObject obj)
         => (PdfSearchMatch?)obj.GetValue(MatchProperty);
 
     public static void SetMatch(DependencyObject obj, PdfSearchMatch? value)
         => obj.SetValue(MatchProperty, value);
 
+    public static Brush? GetHighlightBrush(DependencyObject obj)
+        => (Brush?)obj.GetValue(HighlightBrushProperty);
+
+    public static void SetHighlightBrush(DependencyObject obj, Brush? value)
+        => obj.SetValue(HighlightBrushProperty, value);
+
     private static void OnMatchChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        if (d is not TextBlock textBlock)
-            return;
+        if (d is TextBlock textBlock)
+            RenderInlines(textBlock, e.NewValue as PdfSearchMatch);
+    }
 
+    private static void OnHighlightBrushChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is TextBlock textBlock)
+            RenderInlines(textBlock, GetMatch(textBlock));
+    }
+
+    private static void RenderInlines(TextBlock textBlock, PdfSearchMatch? match)
+    {
         textBlock.Inlines.Clear();
-        if (e.NewValue is not PdfSearchMatch match)
+        if (match is null)
             return;
 
         if (string.IsNullOrEmpty(match.SnippetMatch))
@@ -51,7 +73,7 @@ public static class SearchSnippetHighlighter
             Text = match.SnippetMatch,
             FontWeight = FontWeights.Bold
         };
-        if (TryResolveAccentBrush() is Brush accentBrush)
+        if ((GetHighlightBrush(textBlock) ?? TryResolveAccentBrush()) is Brush accentBrush)
             highlightRun.Foreground = accentBrush;
 
         textBlock.Inlines.Add(highlightRun);

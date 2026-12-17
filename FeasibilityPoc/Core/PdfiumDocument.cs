@@ -107,6 +107,7 @@ public sealed class PdfiumDocument : IDisposable
     public IReadOnlyList<PdfOutlineNode> Outline { get; private set; } = Array.Empty<PdfOutlineNode>();
     public int OutlineNodeCount { get; private set; }
     public PdfOutlineSource OutlineSource { get; private set; }
+    public PdfDocumentMetadata Metadata { get; private set; } = new();
     public int PageCount => Pages.Count;
 
     public PdfiumDocument(string filePath, string? password = null)
@@ -127,6 +128,7 @@ public sealed class PdfiumDocument : IDisposable
             {
                 Pages = ReadPageGraph();
                 Outline = ReadOutline();
+                Metadata = ReadDocumentMetadata();
             }
             catch
             {
@@ -1896,6 +1898,53 @@ public sealed class PdfiumDocument : IDisposable
         }
     }
 
+    private PdfDocumentMetadata ReadDocumentMetadata()
+    {
+        string rawCreation = ReadDocMetaString("CreationDate");
+        string rawMod = ReadDocMetaString("ModDate");
+        int fileVersion = 0;
+        bool hasVersion = FPDF_GetFileVersion(_document, out fileVersion) != 0 && fileVersion > 0;
+        int securityRev = FPDF_GetSecurityHandlerRevision(_document);
+        uint permissions = FPDF_GetDocPermissions(_document);
+
+        return new PdfDocumentMetadata
+        {
+            Title = ReadDocMetaString("Title"),
+            Author = ReadDocMetaString("Author"),
+            Subject = ReadDocMetaString("Subject"),
+            Keywords = ReadDocMetaString("Keywords"),
+            Creator = ReadDocMetaString("Creator"),
+            Producer = ReadDocMetaString("Producer"),
+            RawCreationDate = rawCreation,
+            RawModificationDate = rawMod,
+            FormattedCreationDate = PdfDateParser.FormatPdfDate(rawCreation),
+            FormattedModificationDate = PdfDateParser.FormatPdfDate(rawMod),
+            PdfVersionLabel = hasVersion ? $"PDF {fileVersion / 10}.{fileVersion % 10}" : "PDF",
+            VersionNumberLabel = hasVersion ? $"{fileVersion / 10}.{fileVersion % 10}" : "-",
+            SecurityRevision = securityRev,
+            Permissions = permissions
+        };
+    }
+
+    private string ReadDocMetaString(string tag)
+    {
+        uint bytes = FPDF_GetMetaText(_document, tag, IntPtr.Zero, 0);
+        if (bytes <= 2 || bytes > 1_048_576) return string.Empty;
+        IntPtr buffer = Marshal.AllocHGlobal((int)bytes);
+        try
+        {
+            uint written = FPDF_GetMetaText(_document, tag, buffer, bytes);
+            if (written <= 2) return string.Empty;
+            string text = Marshal.PtrToStringUni(buffer, Math.Max(0, (int)written / 2 - 1));
+            if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+            return text.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
     private static bool IsSafeExternalUri(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return false;
@@ -2315,4 +2364,17 @@ public sealed class PdfiumDocument : IDisposable
 
     [DllImport("pdfium.dll", CallingConvention = CallingConvention.Cdecl)]
     private static extern int FPDF_SaveAsCopy(IntPtr document, ref FpdfFileWrite fileWrite, uint flags);
+
+    [DllImport("pdfium.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint FPDF_GetMetaText(IntPtr document,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string tag, IntPtr buffer, uint buflen);
+
+    [DllImport("pdfium.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int FPDF_GetFileVersion(IntPtr doc, out int fileVersion);
+
+    [DllImport("pdfium.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint FPDF_GetDocPermissions(IntPtr document);
+
+    [DllImport("pdfium.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int FPDF_GetSecurityHandlerRevision(IntPtr document);
 }
