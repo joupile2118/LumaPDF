@@ -34,8 +34,13 @@ internal static class TaskbarIdentity
     private static nint _smallIconHandle;
     private static nint _bigIconHandle;
 
+    public static bool HasPackageIdentity { get; } = DetectPackageIdentity();
+
     public static void InitializeProcessIdentity()
     {
+        if (HasPackageIdentity)
+            return;
+
         try
         {
             _ = SetCurrentProcessExplicitAppUserModelID(AppUserModelId);
@@ -51,8 +56,25 @@ internal static class TaskbarIdentity
         if (hwnd == 0)
             return;
 
-        StampWindowPropertyStore(hwnd, iconFilePath);
+        if (!HasPackageIdentity)
+            StampWindowPropertyStore(hwnd, iconFilePath);
+
         ApplyWin32WindowIcons(hwnd, iconFilePath);
+    }
+
+    private static bool DetectPackageIdentity()
+    {
+        try
+        {
+            uint len = 0;
+            int rc = GetCurrentPackageFullName(ref len, 0);
+            const int ERROR_INSUFFICIENT_BUFFER = 122;
+            return rc == 0 || rc == ERROR_INSUFFICIENT_BUFFER;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static void BringWindowToFront(nint hwnd)
@@ -229,6 +251,9 @@ internal static class TaskbarIdentity
         [PreserveSig]
         int Commit();
     }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetCurrentPackageFullName(ref uint packageFullNameLength, nint packageFullName);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);

@@ -177,14 +177,16 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private bool _suppressSidebarSelectorSync;
     private bool _isPointerOverSidebar;
     private bool _showInspector;
-    private bool _isInspectorOverlayMode;
+    private bool _preferInspectorInCompactWidth;
+    private const double DefaultInspectorWidth = 300.0;
+    private const double MinInspectorWidth = 272.0;
+    private const double DualPaneInlineMinWidth = 820.0;
+    private const double MinStageInlineWidth = 240.0;
     private const double DefaultSidebarWidth = 296.0;
     private const double MinSidebarWidth = 268.0;
     private const double MaxSidebarWidth = 460.0;
     private const double SnapCollapseSidebarThreshold = 148.0;
     private const double SnapReopenSidebarThreshold = 180.0;
-    private const double OverlayBreakpointWidth = 760.0;
-    private const double InspectorOverlayBreakpointWidth = 960.0;
     private int _inspectorTabIndex;
     private int _copyPathFeedbackSeq;
     private int _lastInspectorPage = -1;
@@ -1081,8 +1083,6 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     {
         SetSidebarVisible(true);
         SetSidebarTab(SidebarTab.Annotations, fromUser: true);
-        if (_isInspectorOverlayMode)
-            SetInspectorVisible(false);
     }
 
     private async void InspectorCopyPathButton_Click(object sender, RoutedEventArgs e)
@@ -1654,6 +1654,17 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
                 InspectorContentScroller.ChangeView(null, 0, null);
             UpdateInspectorChrome();
             return;
+        }
+
+        if (visible)
+        {
+            _preferInspectorInCompactWidth = true;
+            double compactHostWidth = ReaderSplitView.ActualWidth;
+            if (compactHostWidth > 0 && compactHostWidth < DualPaneInlineMinWidth && _showSidebar)
+            {
+                _showSidebar = false;
+                UpdateSidebarChrome();
+            }
         }
 
         _showInspector = visible;
@@ -3307,7 +3318,19 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         SyncSidebarSelectionToCurrentPage(scrollIntoView: true);
     }
 
-    private async void PagePager_SelectedIndexChanged(PagerControl sender, PagerControlSelectedIndexChangedEventArgs args)
+    private async void PagePagerPrevButton_Click(object sender, RoutedEventArgs e)
+    {
+        try { await StepPageAsync(-1); }
+        catch (Exception ex) { ShowError("无法翻页", ex.Message); }
+    }
+
+    private async void PagePagerNextButton_Click(object sender, RoutedEventArgs e)
+    {
+        try { await StepPageAsync(+1); }
+        catch (Exception ex) { ShowError("无法翻页", ex.Message); }
+    }
+
+    private async void PagePagerNumberBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
     {
         if (_suppressPagerSelectionChanged || _isDisposed || _document is null)
             return;
@@ -3316,39 +3339,13 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         if (count <= 0)
             return;
 
-        int requestedPage = args.NewPageIndex;
-        if (requestedPage < 0 || requestedPage >= count)
+        if (double.IsNaN(args.NewValue))
         {
             SyncPagerControlToCurrentPage();
             return;
         }
 
-        int targetPage = requestedPage;
-        if (_viewMode == ViewMode.Double && !IsPagerInputBoxFocused())
-        {
-            int delta = requestedPage - _currentPage;
-            if (delta == 1)
-            {
-                (int curLeft, _) = GetSpreadPairForPage(_currentPage, count, _coverPageAlone);
-                (int reqLeft, _) = GetSpreadPairForPage(requestedPage, count, _coverPageAlone);
-                if (reqLeft == curLeft)
-                {
-                    int nextSpread = GetNextSpreadTarget(_currentPage, count, +1, _coverPageAlone);
-                    targetPage = nextSpread >= 0 ? nextSpread : _currentPage;
-                }
-            }
-            else if (delta == -1)
-            {
-                (int curLeft, _) = GetSpreadPairForPage(_currentPage, count, _coverPageAlone);
-                (int reqLeft, _) = GetSpreadPairForPage(requestedPage, count, _coverPageAlone);
-                if (reqLeft == curLeft)
-                {
-                    int prevSpread = GetNextSpreadTarget(_currentPage, count, -1, _coverPageAlone);
-                    targetPage = prevSpread >= 0 ? prevSpread : curLeft;
-                }
-            }
-        }
-
+        int targetPage = Math.Clamp((int)Math.Round(args.NewValue) - 1, 0, count - 1);
         if (targetPage == _currentPage)
         {
             SyncPagerControlToCurrentPage();
@@ -3381,11 +3378,12 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         _suppressPagerSelectionChanged = true;
         try
         {
-            PagePager.IsEnabled = false;
-            if (PagePager.NumberOfPages != 1)
-                PagePager.NumberOfPages = 1;
-            if (PagePager.SelectedPageIndex != 0)
-                PagePager.SelectedPageIndex = 0;
+            PagePagerNumberBox.IsEnabled = false;
+            PagePagerPrevButton.IsEnabled = false;
+            PagePagerNextButton.IsEnabled = false;
+            PagePagerNumberBox.Maximum = 1;
+            PagePagerNumberBox.Value = 1;
+            PagePagerTotalText.Text = "/ 1";
         }
         finally
         {
@@ -3403,16 +3401,21 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
 
         int count = Math.Max(1, _document.PageCount);
         int targetIndex = Math.Clamp(_currentPage, 0, count - 1);
+        bool canPrevious = _viewMode == ViewMode.Continuous ? _currentPage > 0 : CanStepPaged(-1);
+        bool canNext = _viewMode == ViewMode.Continuous ? _currentPage < count - 1 : CanStepPaged(1);
+
         _suppressPagerSelectionChanged = true;
         try
         {
-            PagePager.IsEnabled = true;
-            if (PagePager.NumberOfPages != count)
-                PagePager.NumberOfPages = count;
+            PagePagerNumberBox.IsEnabled = true;
+            PagePagerNumberBox.Maximum = count;
+            PagePagerTotalText.Text = $"/ {count}";
+            PagePagerPrevButton.IsEnabled = canPrevious;
+            PagePagerNextButton.IsEnabled = canNext;
             if ((!onlyWhenInputUnfocused || !IsPagerInputBoxFocused()) &&
-                PagePager.SelectedPageIndex != targetIndex)
+                PagePagerNumberBox.Value != targetIndex + 1)
             {
-                PagePager.SelectedPageIndex = targetIndex;
+                PagePagerNumberBox.Value = targetIndex + 1;
             }
         }
         finally
@@ -3630,6 +3633,17 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             return;
         }
 
+        if (visible)
+        {
+            _preferInspectorInCompactWidth = false;
+            double compactHostWidth = ReaderSplitView.ActualWidth;
+            if (compactHostWidth > 0 && compactHostWidth < DualPaneInlineMinWidth && _showInspector)
+            {
+                _showInspector = false;
+                UpdateInspectorChrome();
+            }
+        }
+
         _showSidebar = visible;
         UpdateSidebarChrome();
         if (visible && _isInitialized && !_isDraggingSidebarResizer)
@@ -3669,23 +3683,58 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             SetSidebarVisible(false);
     }
 
+    private (double SidebarWidth, double InspectorWidth) ComputeInlinePaneWidths(double hostWidth)
+    {
+        if (hostWidth <= 100.0)
+            return (Math.Clamp(_preferredSidebarWidth, MinSidebarWidth, MaxSidebarWidth), DefaultInspectorWidth);
+
+        if (_showSidebar && _showInspector)
+        {
+            double inspectorW = Math.Clamp(
+                hostWidth - MinSidebarWidth - MinStageInlineWidth,
+                Math.Min(MinInspectorWidth, Math.Max(180.0, hostWidth * 0.36)),
+                DefaultInspectorWidth);
+            double maxSidebar = GetMaxAllowedInlineSidebarWidth(hostWidth, inspectorW);
+            double minSidebar = Math.Min(MinSidebarWidth, maxSidebar);
+            double sidebarW = Math.Clamp(_preferredSidebarWidth, minSidebar, maxSidebar);
+            return (sidebarW, inspectorW);
+        }
+
+        double singlePaneBudget = Math.Max(180.0, Math.Min(hostWidth * 0.48, hostWidth - 180.0));
+        double maxSingleSidebar = Math.Min(MaxSidebarWidth, singlePaneBudget);
+        double minSingleSidebar = Math.Min(MinSidebarWidth, maxSingleSidebar);
+        double singleSidebarW = Math.Clamp(_preferredSidebarWidth, minSingleSidebar, maxSingleSidebar);
+
+        double maxSingleInspector = Math.Min(DefaultInspectorWidth, singlePaneBudget);
+        double minSingleInspector = Math.Min(MinInspectorWidth, maxSingleInspector);
+        double singleInspectorW = Math.Clamp(DefaultInspectorWidth, minSingleInspector, maxSingleInspector);
+        return (singleSidebarW, singleInspectorW);
+    }
+
+    private double GetMaxAllowedInlineSidebarWidth(double hostWidth, double activeInspectorWidth)
+    {
+        if (hostWidth <= 100.0)
+            return MaxSidebarWidth;
+
+        if (_showInspector)
+        {
+            double byStageBudget = Math.Max(180.0, hostWidth - activeInspectorWidth - MinStageInlineWidth);
+            return Math.Min(MaxSidebarWidth, Math.Min(Math.Max(MinSidebarWidth, hostWidth * 0.46), byStageBudget));
+        }
+
+        double singleBudget = Math.Max(180.0, Math.Min(hostWidth * 0.48, hostWidth - 180.0));
+        return Math.Min(MaxSidebarWidth, singleBudget);
+    }
+
     private void UpdateSplitViewAndStageChrome()
     {
         double hostWidth = ReaderSplitView.ActualWidth;
-        bool useOverlay = hostWidth > 0 && hostWidth < OverlayBreakpointWidth;
-        SplitViewDisplayMode desiredMode = useOverlay ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
-        if (ReaderSplitView.DisplayMode != desiredMode)
-            ReaderSplitView.DisplayMode = desiredMode;
+        if (ReaderSplitView.DisplayMode != SplitViewDisplayMode.Inline)
+            ReaderSplitView.DisplayMode = SplitViewDisplayMode.Inline;
 
-        SidebarOverlayBackdrop.Visibility = useOverlay ? Visibility.Visible : Visibility.Collapsed;
-        SidebarResizer.Visibility = useOverlay ? Visibility.Collapsed : Visibility.Visible;
+        SidebarResizer.Visibility = Visibility.Visible;
 
-        double targetPaneWidth = useOverlay
-            ? Math.Min(_preferredSidebarWidth, Math.Max(MinSidebarWidth, hostWidth - 52.0))
-            : Math.Clamp(
-                _preferredSidebarWidth,
-                MinSidebarWidth,
-                hostWidth > 100 ? Math.Clamp(hostWidth * 0.46, MinSidebarWidth, MaxSidebarWidth) : MaxSidebarWidth);
+        (double targetPaneWidth, double targetInspectorWidth) = ComputeInlinePaneWidths(hostWidth);
 
         if (Math.Abs(ReaderSplitView.OpenPaneLength - targetPaneWidth) >= 0.5)
             ReaderSplitView.OpenPaneLength = targetPaneWidth;
@@ -3701,15 +3750,24 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             _suppressSplitViewPaneClosed = false;
         }
 
-        bool useInspectorOverlay = hostWidth > 0 && hostWidth < InspectorOverlayBreakpointWidth;
-        _isInspectorOverlayMode = useInspectorOverlay;
         InspectorPane.Visibility = _showInspector ? Visibility.Visible : Visibility.Collapsed;
-        Grid.SetColumn(InspectorPane, useInspectorOverlay ? 0 : 1);
-        InspectorPane.HorizontalAlignment = useInspectorOverlay ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
-        InspectorOverlayBackdrop.Visibility = _showInspector && useInspectorOverlay ? Visibility.Visible : Visibility.Collapsed;
+        if (Grid.GetColumn(InspectorPane) != 1)
+            Grid.SetColumn(InspectorPane, 1);
+        if (InspectorPane.HorizontalAlignment != HorizontalAlignment.Stretch)
+            InspectorPane.HorizontalAlignment = HorizontalAlignment.Stretch;
+        if (double.IsNaN(InspectorPane.Width) || Math.Abs(InspectorPane.Width - targetInspectorWidth) >= 0.5)
+            InspectorPane.Width = targetInspectorWidth;
+        if (InspectorFileActionsPanel is not null)
+        {
+            Orientation desiredActionsOrientation = targetInspectorWidth < 276.0
+                ? Orientation.Vertical
+                : Orientation.Horizontal;
+            if (InspectorFileActionsPanel.Orientation != desiredActionsOrientation)
+                InspectorFileActionsPanel.Orientation = desiredActionsOrientation;
+        }
 
-        bool insetSidebar = _showSidebar && !useOverlay;
-        bool insetInspector = _showInspector && !useInspectorOverlay;
+        bool insetSidebar = _showSidebar;
+        bool insetInspector = _showInspector;
         Thickness desiredBorder = new(insetSidebar ? 1 : 0, 1, insetInspector ? 1 : 0, 0);
         CornerRadius desiredCorner = new(insetSidebar ? 8 : 0, insetInspector ? 8 : 0, 0, 0);
         if (StageFrame.CornerRadius != desiredCorner)
@@ -3723,7 +3781,25 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private void ReaderSplitView_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (_isDisposed) return;
+        double newWidth = e.NewSize.Width;
+        if (newWidth > 0 && newWidth < DualPaneInlineMinWidth && _showSidebar && _showInspector)
+        {
+            if (_preferInspectorInCompactWidth)
+            {
+                _showSidebar = false;
+                UpdateSidebarChrome();
+                if (_document is not null)
+                    RestartResizeTimer();
+                return;
+            }
+
+            _showInspector = false;
+            UpdateInspectorChrome();
+        }
+
         UpdateSplitViewAndStageChrome();
+        if (_document is not null && (_showSidebar || _showInspector))
+            RestartResizeTimer();
     }
 
     private void ReaderSplitView_PaneClosed(SplitView sender, object args)
@@ -3812,10 +3888,12 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
         if (_showSidebar)
         {
             double hostWidth = ReaderSplitView.ActualWidth;
-            double maxAllowed = hostWidth > 100
-                ? Math.Clamp(hostWidth * 0.46, MinSidebarWidth, MaxSidebarWidth)
-                : MaxSidebarWidth;
-            double clamped = Math.Clamp(x, MinSidebarWidth, maxAllowed);
+            double inspectorW = _showInspector && !double.IsNaN(InspectorPane.Width) && InspectorPane.Width > 0
+                ? InspectorPane.Width
+                : DefaultInspectorWidth;
+            double maxAllowed = GetMaxAllowedInlineSidebarWidth(hostWidth, inspectorW);
+            double minAllowed = Math.Min(MinSidebarWidth, maxAllowed);
+            double clamped = Math.Clamp(x, minAllowed, maxAllowed);
             if (Math.Abs(clamped - _preferredSidebarWidth) >= 0.5)
             {
                 _preferredSidebarWidth = clamped;
@@ -4045,23 +4123,18 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
     private void FocusGoToPageBox()
     {
         if (_document is null) return;
-        if (FindDescendant<TextBox>(PagePager) is TextBox innerTextBox)
+        if (FindDescendant<TextBox>(PagePagerNumberBox) is TextBox innerTextBox)
         {
             innerTextBox.Focus(FocusState.Keyboard);
             innerTextBox.SelectAll();
             return;
         }
-        if (FindDescendant<NumberBox>(PagePager) is NumberBox innerNumberBox)
+        PagePagerNumberBox.Focus(FocusState.Keyboard);
+        DispatcherQueue.TryEnqueue(() =>
         {
-            innerNumberBox.Focus(FocusState.Keyboard);
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                if (FindDescendant<TextBox>(innerNumberBox) is TextBox tb)
-                    tb.SelectAll();
-            });
-            return;
-        }
-        PagePager.Focus(FocusState.Keyboard);
+            if (FindDescendant<TextBox>(PagePagerNumberBox) is TextBox tb)
+                tb.SelectAll();
+        });
     }
 
     private static bool IsModifierDown(VirtualKey key)
@@ -4138,13 +4211,6 @@ public sealed partial class MainPage : Page, IPdfPageSurfaceHost
             if (!string.IsNullOrEmpty(_searchQueryText) || _searchMatches.Count > 0)
             {
                 SetSearchQueryText(string.Empty, triggerSearch: true);
-                e.Handled = true;
-                return;
-            }
-
-            if (_showInspector && _isInspectorOverlayMode)
-            {
-                SetInspectorVisible(false);
                 e.Handled = true;
                 return;
             }

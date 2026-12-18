@@ -37,11 +37,14 @@ _ReSharper*/
 project.lock.json
 AppPackages/
 BundleArtifacts/
+BundleArtifactsUpload/
 *.msix
+*.msixbundle
 *.msixupload
 *.appx
 *.appxbundle
 *.appxupload
+*.appxsym
 
 # Certificates & Signing Keys (never commit secrets)
 *.pfx

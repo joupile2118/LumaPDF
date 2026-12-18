@@ -1280,25 +1280,75 @@
                     </MenuBarItem>
                 </MenuBar>
 
-                <PagerControl
+                <StackPanel
                     x:Name="PagePager"
                     Grid.Column="2"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Center"
                     AutomationProperties.Name="页码导航"
-                    DisplayMode="NumberBox"
-                    FirstButtonVisibility="Hidden"
-                    IsEnabled="False"
-                    KeyUp="PagePager_KeyUp"
-                    LastButtonVisibility="Hidden"
-                    NextButtonVisibility="Visible"
-                    NumberOfPages="1"
-                    PrefixText=""
-                    PreviousButtonVisibility="Visible"
-                    SelectedIndexChanged="PagePager_SelectedIndexChanged"
-                    SelectedPageIndex="0"
-                    SuffixText="/"
-                    ToolTipService.ToolTip="当前页码 · 点击左右箭头翻页，或输入页码按 Enter 跳转 (Ctrl+G)" />
+                    Orientation="Horizontal"
+                    Spacing="4"
+                    ToolTipService.ToolTip="当前页码 · 点击左右箭头翻页，或输入页码按 Enter 跳转 (Ctrl+G)">
+                    <Button
+                        x:Name="PagePagerPrevButton"
+                        Width="28"
+                        Height="28"
+                        Padding="0"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="上一页"
+                        Click="PagePagerPrevButton_Click"
+                        IsEnabled="False"
+                        Style="{StaticResource ToolbarButtonStyle}"
+                        ToolTipService.ToolTip="上一页 (Alt+↑)">
+                        <FontIcon
+                            AutomationProperties.AccessibilityView="Raw"
+                            FontSize="11"
+                            Glyph="&#xE76B;" />
+                    </Button>
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="页面" />
+                    <NumberBox
+                        x:Name="PagePagerNumberBox"
+                        MinWidth="54"
+                        Height="28"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="当前页码"
+                        IsEnabled="False"
+                        KeyUp="PagePager_KeyUp"
+                        LargeChange="5"
+                        Maximum="1"
+                        Minimum="1"
+                        SmallChange="1"
+                        SpinButtonPlacementMode="Hidden"
+                        Value="1"
+                        ValueChanged="PagePagerNumberBox_ValueChanged" />
+                    <TextBlock
+                        x:Name="PagePagerTotalText"
+                        Margin="2,0,0,0"
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="/ 1" />
+                    <Button
+                        x:Name="PagePagerNextButton"
+                        Width="28"
+                        Height="28"
+                        Padding="0"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="下一页"
+                        Click="PagePagerNextButton_Click"
+                        IsEnabled="False"
+                        Style="{StaticResource ToolbarButtonStyle}"
+                        ToolTipService.ToolTip="下一页 (Alt+↓)">
+                        <FontIcon
+                            AutomationProperties.AccessibilityView="Raw"
+                            FontSize="11"
+                            Glyph="&#xE76C;" />
+                    </Button>
+                </StackPanel>
 
                 <Border
                     Grid.Column="3"
@@ -1382,15 +1432,6 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-
-                    <Border
-                        x:Name="SidebarOverlayBackdrop"
-                        Grid.RowSpan="3"
-                        Background="{ThemeResource AcrylicBackgroundFillColorBaseBrush}"
-                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-                        BorderThickness="0,0,1,0"
-                        IsHitTestVisible="False"
-                        Visibility="Collapsed" />
 
                     <!-- Row 0: Native Navigation Pane Header -->
                     <Grid
@@ -2060,15 +2101,6 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <Border
-                        x:Name="InspectorOverlayBackdrop"
-                        Grid.RowSpan="3"
-                        Background="{ThemeResource AcrylicBackgroundFillColorBaseBrush}"
-                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-                        BorderThickness="1,0,0,0"
-                        IsHitTestVisible="False"
-                        Visibility="Collapsed" />
-
                     <!-- Row 0: Native Pane Header -->
                     <Grid
                         Grid.Row="0"
@@ -2369,6 +2401,7 @@
                                         </Grid>
 
                                         <StackPanel
+                                            x:Name="InspectorFileActionsPanel"
                                             Margin="0,2,0,0"
                                             Orientation="Horizontal"
                                             Spacing="4">

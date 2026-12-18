@@ -550,6 +550,37 @@ public static class FluentIconGenerator
             File.WriteAllBytes(Path.Combine(assetsDir, "AppIcon.ico"), icoMs.ToArray());
         }
 
+        // Generate Microsoft Store / MSIX visual asset suite with full alpha preservation
+        WriteCenteredPng(Path.Combine(assetsDir, "StoreLogo.png"), 50, 50, 44);
+        WriteCenteredPng(Path.Combine(assetsDir, "StoreLogo.scale-200.png"), 100, 100, 88);
+        WriteCenteredPng(Path.Combine(assetsDir, "StoreLogo.scale-400.png"), 200, 200, 176);
+
+        WriteCenteredPng(Path.Combine(assetsDir, "Square44x44Logo.png"), 44, 44, 38);
+        WriteCenteredPng(Path.Combine(assetsDir, "Square44x44Logo.scale-200.png"), 88, 88, 76);
+
+        int[] targetSizes = new int[] { 16, 24, 32, 48, 256 };
+        for (int i = 0; i < targetSizes.Length; i++)
+        {
+            int tsz = targetSizes[i];
+            byte[] tRgba = tsz == 256 ? rgba256 : (tsz == 32 ? rgba32 : (tsz == 16 ? rgba16 : RenderRgba(tsz)));
+            byte[] tPng = EncodePngRgba(tsz, tsz, tRgba);
+            File.WriteAllBytes(Path.Combine(assetsDir, "Square44x44Logo.targetsize-" + tsz + ".png"), tPng);
+            File.WriteAllBytes(Path.Combine(assetsDir, "Square44x44Logo.targetsize-" + tsz + "_altform-unplated.png"), tPng);
+        }
+
+        WriteCenteredPng(Path.Combine(assetsDir, "Square150x150Logo.png"), 150, 150, 96);
+        WriteCenteredPng(Path.Combine(assetsDir, "Square150x150Logo.scale-200.png"), 300, 300, 192);
+
+        WriteCenteredPng(Path.Combine(assetsDir, "Wide310x150Logo.png"), 310, 150, 96);
+        WriteCenteredPng(Path.Combine(assetsDir, "Wide310x150Logo.scale-200.png"), 620, 300, 192);
+
+        WriteCenteredPng(Path.Combine(assetsDir, "Square310x310Logo.png"), 310, 310, 180);
+
+        WriteCenteredPng(Path.Combine(assetsDir, "SplashScreen.png"), 620, 300, 160);
+        WriteCenteredPng(Path.Combine(assetsDir, "SplashScreen.scale-200.png"), 1240, 600, 320);
+
+        WriteCenteredPng(Path.Combine(assetsDir, "StoreListingIcon-300x300.png"), 300, 300, 256);
+
         if (!string.IsNullOrEmpty(contactSheetPath))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(contactSheetPath));
@@ -585,6 +616,31 @@ public static class FluentIconGenerator
 
             File.WriteAllBytes(contactSheetPath, EncodePngRgba(cw, ch, sheet));
         }
+    }
+
+    private static void WriteCenteredPng(string path, int canvasW, int canvasH, int iconSize)
+    {
+        byte[] src = RenderRgba(iconSize);
+        byte[] canvas = new byte[canvasW * canvasH * 4];
+        int ox = (canvasW - iconSize) / 2;
+        int oy = (canvasH - iconSize) / 2;
+        for (int sy = 0; sy < iconSize; sy++)
+        {
+            int ty = oy + sy;
+            if (ty < 0 || ty >= canvasH) continue;
+            for (int sx = 0; sx < iconSize; sx++)
+            {
+                int tx = ox + sx;
+                if (tx < 0 || tx >= canvasW) continue;
+                int si = (sy * iconSize + sx) * 4;
+                int di = (ty * canvasW + tx) * 4;
+                canvas[di] = src[si];
+                canvas[di + 1] = src[si + 1];
+                canvas[di + 2] = src[si + 2];
+                canvas[di + 3] = src[si + 3];
+            }
+        }
+        File.WriteAllBytes(path, EncodePngRgba(canvasW, canvasH, canvas));
     }
 
     private static void BlitOver(byte[] dst, int dw, int dh, int ox, int oy, byte[] src, int sw, int scale)

@@ -13,6 +13,7 @@ namespace FeasibilityPoc;
 public partial class App : Application
 {
     private readonly AppOptions _startupOptions;
+    private readonly string[] _startupArgs;
     private readonly SingleInstanceCoordinator? _singleInstanceCoordinator;
     private readonly List<MainWindow> _openWindows = new();
     private DispatcherQueue? _uiDispatcher;
@@ -26,13 +27,14 @@ public partial class App : Application
     public ReaderThemePreference GlobalThemePreference { get; private set; }
     public MenuBarStandard GlobalMenuBarStandard { get; private set; } = MenuBarStandard.Microsoft;
 
-    public App() : this(null, null)
+    public App() : this(null, null, null)
     {
     }
 
-    internal App(AppOptions? startupOptions, SingleInstanceCoordinator? coordinator)
+    internal App(AppOptions? startupOptions, string[]? startupArgs, SingleInstanceCoordinator? coordinator)
     {
-        _startupOptions = startupOptions ?? AppOptions.Parse(Environment.GetCommandLineArgs().Skip(1).ToArray());
+        _startupArgs = startupArgs ?? Environment.GetCommandLineArgs().Skip(1).ToArray();
+        _startupOptions = startupOptions ?? AppOptions.Parse(_startupArgs);
         _singleInstanceCoordinator = coordinator;
         GlobalThemePreference = ParseTheme(_startupOptions.Theme);
         GlobalMenuBarStandard = ParseMenuBarStandard(_startupOptions.MenuBar);
@@ -50,13 +52,20 @@ public partial class App : Application
             LogCrash("AppDomain.UnhandledException", e.ExceptionObject as Exception);
     }
 
-    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
         TraceLog.Write("OnLaunched");
         _uiDispatcher = DispatcherQueue.GetForCurrentThread();
         _singleInstanceCoordinator?.StartListening(OnExternalActivationReceived);
 
-        CreateAndActivateWindow(_startupOptions, initialFilePath: _startupOptions.FilePath, cascadeFrom: null);
+        List<string> startupFiles = ExtractPdfPaths(_startupArgs, _startupOptions.FilePath, Environment.CurrentDirectory);
+        string? firstFile = startupFiles.Count > 0 ? startupFiles[0] : _startupOptions.FilePath;
+        MainWindow initialWindow = CreateAndActivateWindow(_startupOptions, initialFilePath: firstFile, cascadeFrom: null);
+        if (startupFiles.Count > 1)
+        {
+            string[] extraFiles = startupFiles.Skip(1).ToArray();
+            _uiDispatcher?.TryEnqueue(() => _ = initialWindow.OpenExternalFilesAndActivateAsync(extraFiles));
+        }
         TraceLog.Write("Initial MainWindow activated");
     }
 

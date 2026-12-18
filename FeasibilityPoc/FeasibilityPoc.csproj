@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>LumaPDF</AssemblyName>
     <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
-    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <RootNamespace>FeasibilityPoc</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
@@ -24,16 +24,30 @@
     <PublishProfile Condition="Exists('Properties\PublishProfiles\win-$(Platform).pubxml')">win-$(Platform).pubxml</PublishProfile>
     <UseWinUI>true</UseWinUI>
     <WinUISDKReferences>false</WinUISDKReferences>
-    <WindowsPackageType>None</WindowsPackageType>
+    <BuildStorePackage Condition="'$(BuildStorePackage)' == ''">false</BuildStorePackage>
+    <WindowsPackageType Condition="'$(BuildStorePackage)' != 'true'">None</WindowsPackageType>
+    <EnableMsixTooling Condition="'$(BuildStorePackage)' != 'true'">false</EnableMsixTooling>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>true</SelfContained>
-    <EnableMsixTooling>false</EnableMsixTooling>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
-    <!-- Intentional opt-in to experimental WinUI 3 PagerControl (CS8305 / WMC1501) -->
-    <NoWarn>$(NoWarn);CS8305;WMC1501</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(BuildStorePackage)' == 'true'">
+    <WindowsPackageType>MSIX</WindowsPackageType>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <AppxPackage>true</AppxPackage>
+    <GenerateAppxPackageOnBuild>true</GenerateAppxPackageOnBuild>
+    <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+    <UapAppxPackageBuildMode>SideloadOnly</UapAppxPackageBuildMode>
+    <AppxSymbolPackageEnabled>false</AppxSymbolPackageEnabled>
+    <DebugSymbols>false</DebugSymbols>
+    <DebugType>none</DebugType>
+    <AppxBundle>Never</AppxBundle>
+    <GenerateTemporaryStoreCertificate>False</GenerateTemporaryStoreCertificate>
+    <IncludeSymbolsInSingleFile>false</IncludeSymbolsInSingleFile>
   </PropertyGroup>
 
 
@@ -43,10 +57,22 @@
     <Manifest Include="$(ApplicationManifest)" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(BuildStorePackage)' == 'true'">
+    <AppxManifest Include="Package.appxmanifest">
+      <SubType>Designer</SubType>
+    </AppxManifest>
+    <Content Include="Assets\StoreLogo*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Square44x44Logo*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Square150x150Logo*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Wide310x150Logo*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Square310x310Logo*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\SplashScreen*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.1-experimental" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <PackageReference Include="bblanchon.PDFium.Win32" Version="161.0.8206" />
   </ItemGroup>
 
@@ -62,14 +88,14 @@
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
 
-  <Target Name="EnsureResourcesPriInOutput" AfterTargets="Build">
+  <Target Name="EnsureResourcesPriInOutput" AfterTargets="Build" Condition="'$(WindowsPackageType)' == 'None'">
     <Copy SourceFiles="$(TargetDir)$(TargetName).pri"
           DestinationFiles="$(TargetDir)resources.pri"
           SkipUnchangedFiles="true"
           Condition="Exists('$(TargetDir)$(TargetName).pri')" />
   </Target>
 
-  <Target Name="CopyWinUIXamlAndPriToPublishDir" AfterTargets="Publish">
+  <Target Name="CopyWinUIXamlAndPriToPublishDir" AfterTargets="Publish" Condition="'$(WindowsPackageType)' == 'None'">
     <ItemGroup>
       <_WinUiXbfToPublish Include="$(TargetDir)*.xbf" />
       <_WinUiPriToPublish Include="$(TargetDir)*.pri" />
